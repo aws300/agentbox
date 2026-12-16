@@ -1,0 +1,23 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "SignRelayTokens",
+      "Effect": "Allow",
+      "Action": ["kms:Sign", "kms:GetPublicKey"],
+      "Resource": "arn:aws:kms:__REGION__:__ACCOUNT_ID__:key/__KEY_ID__"
+    },
+    {
+      "Sid": "AssumeDataPlaneRole",
+      "Effect": "Allow",
+      "Action": ["sts:AssumeRole", "sts:TagSession", "sts:SetSourceIdentity"],
+      "Resource": "arn:aws:iam::__ACCOUNT_ID__:role/__DATA_PLANE_ROLE_NAME__"
+    },
+    {
+      "Sid": "AssumeMaintenanceRole",
+      "Effect": "Allow",
+      "Action": ["sts:AssumeRole", "sts:SetSourceIdentity"],
+      "Resource": "arn:aws:iam::__ACCOUNT_ID__:role/__MAINTENANCE_ROLE_NAME__"
+    }
+  ]
+}

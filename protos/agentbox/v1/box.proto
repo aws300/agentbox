@@ -1,0 +1,360 @@
+syntax = "proto3";
+
+package agentbox.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/aws300/agentbox/backend/pkg/pb/agentbox/v1;agentboxv1";
+
+// BoxService runs code and commands in an isolated box. The backend of a box (AgentCore Code
+// Interpreter or AgentCore Runtime v2), its image, network mode and size are properties of an
+// admin-defined environment; a request selects an environment by name and nothing else.
+//
+// Identity: the caller is the principal of the verified access token. No message carries a
+// user, organisation or tenant field, and no response echoes token claims. A box that does
+// not exist and a box of another principal both answer NOT_FOUND.
+service BoxService {
+  // CreateBox creates a box. With a name, a retry by the same principal with the same
+  // parameters returns the same box; the same name with other parameters, or a name still
+  // retained after a stop, is ALREADY_EXISTS. Over quota is RESOURCE_EXHAUSTED. A creation
+  // whose downstream result is not known yet is UNAVAILABLE and may be retried as is.
+  rpc CreateBox(CreateBoxRequest) returns (CreateBoxResponse) {
+    option (google.api.http) = {
+      post: "/v1/boxes"
+      body: "*"
+    };
+  }
+
+  // GetBox returns one of the caller's boxes.
+  rpc GetBox(GetBoxRequest) returns (GetBoxResponse) {
+    option (google.api.http) = {get: "/v1/boxes/{box_id}"};
+  }
+
+  // ListBoxes lists the caller's boxes that are not stopped.
+  rpc ListBoxes(ListBoxesRequest) returns (ListBoxesResponse) {
+    option (google.api.http) = {get: "/v1/boxes"};
+  }
+
+  // StopBox ends the box and its downstream session. Stopping a stopped box succeeds.
+  rpc StopBox(StopBoxRequest) returns (StopBoxResponse) {
+    option (google.api.http) = {
+      post: "/v1/boxes/{box_id}:stop"
+      body: "*"
+    };
+  }
+
+  // ExecuteCode runs Python, JavaScript or TypeScript in the box's stateful interpreter.
+  // Only environments backed by Code Interpreter support it; others answer
+  // FAILED_PRECONDITION. An execution whose result is unknown is never replayed.
+  rpc ExecuteCode(ExecuteCodeRequest) returns (stream ExecuteCodeResponse) {
+    option (google.api.http) = {
+      post: "/v1/boxes/{box_id}:executeCode"
+      body: "*"
+    };
+  }
+
+  // ExecuteCommand runs a shell command in the box.
+  rpc ExecuteCommand(ExecuteCommandRequest) returns (stream ExecuteCommandResponse) {
+    option (google.api.http) = {
+      post: "/v1/boxes/{box_id}:executeCommand"
+      body: "*"
+    };
+  }
+
+  // WriteFiles writes files into the box.
+  rpc WriteFiles(WriteFilesRequest) returns (WriteFilesResponse) {
+    option (google.api.http) = {
+      post: "/v1/boxes/{box_id}/files:write"
+      body: "*"
+    };
+  }
+
+  // ReadFiles reads files from the box.
+  rpc ReadFiles(ReadFilesRequest) returns (ReadFilesResponse) {
+    option (google.api.http) = {
+      post: "/v1/boxes/{box_id}/files:read"
+      body: "*"
+    };
+  }
+
+  // ListFiles lists a directory in the box.
+  rpc ListFiles(ListFilesRequest) returns (ListFilesResponse) {
+    option (google.api.http) = {get: "/v1/boxes/{box_id}/files"};
+  }
+
+  // RemoveFiles deletes files in the box.
+  rpc RemoveFiles(RemoveFilesRequest) returns (RemoveFilesResponse) {
+    option (google.api.http) = {
+      post: "/v1/boxes/{box_id}/files:remove"
+      body: "*"
+    };
+  }
+
+  // CreateBoxTicket issues a one-time ticket for a WebSocket client that cannot set an
+  // Authorization header (the interactive shell, a port address). The ticket is bound to
+  // the box, the action and the caller, is consumed by the first connection, and expires
+  // after at most 60 seconds. It is never returned by an MCP tool.
+  rpc CreateBoxTicket(CreateBoxTicketRequest) returns (CreateBoxTicketResponse) {
+    option (google.api.http) = {
+      post: "/v1/boxes/{box_id}:ticket"
+      body: "*"
+    };
+  }
+}
+
+// BoxState is the lifecycle state of a box.
+enum BoxState {
+  BOX_STATE_UNSPECIFIED = 0;
+  BOX_STATE_CREATING = 1;
+  BOX_STATE_READY = 2;
+  BOX_STATE_STOPPING = 3;
+  BOX_STATE_STOPPED = 4;
+}
+
+// Box is one isolated session of an environment.
+message Box {
+  // Server-generated, random and opaque.
+  string box_id = 1;
+  // Optional name, unique among the caller's boxes.
+  string name = 2;
+  // The environment the box was created from.
+  string environment = 3;
+  BoxState state = 4;
+  google.protobuf.Timestamp create_time = 5;
+  // When the box ends at the latest, whatever its activity.
+  google.protobuf.Timestamp expire_time = 6;
+  // The box is stopped after this long without a call.
+  google.protobuf.Duration idle_timeout = 7;
+  // What the environment supports.
+  BoxCapabilities capabilities = 8;
+}
+
+// BoxCapabilities says which operations the box's environment supports.
+message BoxCapabilities {
+  bool execute_code = 1;
+  bool execute_command = 2;
+  bool files = 3;
+  bool shell = 4;
+  // Ports inside the box that can be reached through the sandbox domain.
+  repeated int32 ports = 5;
+}
+
+message CreateBoxRequest {
+  // "code" or another admin-defined environment name.
+  string environment = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 63
+    pattern: "^[a-z0-9][a-z0-9-]*$"
+  }];
+  // Optional. Makes the creation safe to retry.
+  string name = 2 [(buf.validate.field).string = {
+    max_len: 63
+    pattern: "^(|[A-Za-z0-9][A-Za-z0-9._-]*)$"
+  }];
+  // Optional. Capped by the environment.
+  google.protobuf.Duration idle_timeout = 3;
+}
+
+message CreateBoxResponse {
+  Box box = 1;
+}
+
+message GetBoxRequest {
+  string box_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+message GetBoxResponse {
+  Box box = 1;
+}
+
+message ListBoxesRequest {}
+
+message ListBoxesResponse {
+  repeated Box boxes = 1;
+}
+
+message StopBoxRequest {
+  string box_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+message StopBoxResponse {
+  Box box = 1;
+}
+
+// Language is the language of code run by ExecuteCode.
+enum Language {
+  LANGUAGE_UNSPECIFIED = 0;
+  LANGUAGE_PYTHON = 1;
+  LANGUAGE_JAVASCRIPT = 2;
+  LANGUAGE_TYPESCRIPT = 3;
+}
+
+// ExecEvent is one event of a running execution. The last event is always exit.
+message ExecEvent {
+  oneof event {
+    string stdout = 1;
+    string stderr = 2;
+    ExecExit exit = 3;
+  }
+}
+
+// ExecExit ends an execution.
+message ExecExit {
+  int32 exit_code = 1;
+  // Set when the execution failed for a reason other than its own exit code.
+  string error = 2;
+  google.protobuf.Duration duration = 3;
+}
+
+message ExecuteCodeRequest {
+  string box_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  Language language = 2 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  string code = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_bytes: 1048576
+  }];
+  // Start from a fresh interpreter state.
+  bool clear_context = 4;
+}
+
+message ExecuteCodeResponse {
+  ExecEvent event = 1;
+}
+
+message ExecuteCommandRequest {
+  string box_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  string command = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_bytes: 65536
+  }];
+  // Optional. Capped by the backend (3600 s on Runtime v2).
+  google.protobuf.Duration timeout = 3;
+}
+
+message ExecuteCommandResponse {
+  ExecEvent event = 1;
+}
+
+// File is a file's path and content.
+message File {
+  string path = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 4096
+  }];
+  oneof content {
+    string text = 2;
+    // Binary content. Only environments whose capabilities allow it.
+    bytes data = 3;
+  }
+}
+
+// FileInfo describes a directory entry.
+message FileInfo {
+  string path = 1;
+  bool directory = 2;
+  int64 size = 3;
+}
+
+message WriteFilesRequest {
+  string box_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  repeated File files = 2 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 100
+  }];
+}
+
+message WriteFilesResponse {}
+
+message ReadFilesRequest {
+  string box_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  repeated string paths = 2 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 100
+  }];
+}
+
+message ReadFilesResponse {
+  repeated File files = 1;
+}
+
+message ListFilesRequest {
+  string box_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Defaults to the working directory.
+  string path = 2 [(buf.validate.field).string.max_len = 4096];
+}
+
+message ListFilesResponse {
+  repeated FileInfo files = 1;
+}
+
+message RemoveFilesRequest {
+  string box_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  repeated string paths = 2 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 100
+  }];
+}
+
+message RemoveFilesResponse {}
+
+// BoxTicketPurpose is what a box ticket may be used for.
+enum BoxTicketPurpose {
+  BOX_TICKET_PURPOSE_UNSPECIFIED = 0;
+  // The interactive shell WebSocket, /v1/boxes/{box_id}/shell.
+  BOX_TICKET_PURPOSE_SHELL = 1;
+  // A port inside the box, served from the sandbox domain.
+  BOX_TICKET_PURPOSE_PORT = 2;
+}
+
+message CreateBoxTicketRequest {
+  string box_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  BoxTicketPurpose purpose = 2 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Required for BOX_TICKET_PURPOSE_PORT.
+  int32 port = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 65535
+  }];
+}
+
+message CreateBoxTicketResponse {
+  // The address to open, with the ticket in its query string. A bearer capability: do not
+  // log it and do not show it to a model.
+  string url = 1;
+  google.protobuf.Timestamp expire_time = 2;
+}

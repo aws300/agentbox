@@ -1,0 +1,130 @@
+syntax = "proto3";
+
+package viewer.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+// ViewerService is the API of the view page: the page a person opens from a view link to
+// confirm and then watch a cloud browser's Live View.
+//
+// Every method requires the signed-in user. The viewer backend forwards that user's own
+// access token to agentbox's internal ViewService (agentbox.v1.ViewService, mutual TLS);
+// agentbox decides whether this user may see this browser. The viewer itself holds no
+// credential that can redeem a view, and a view link alone redeems nothing.
+service ViewerService {
+  // GetView describes a pending view request so the page can ask for confirmation. It
+  // consumes nothing: opening the page, reloading it or a link preview leaves the view
+  // request redeemable.
+  rpc GetView(GetViewRequest) returns (GetViewResponse) {
+    option (google.api.http) = {get: "/v1/views/{ref}"};
+  }
+
+  // ConfirmView redeems the view request, once, and returns the short-lived Live View
+  // address for the page's embedded viewer. It is called only when the user presses the
+  // confirmation button. The response is never cached, logged or stored.
+  rpc ConfirmView(ConfirmViewRequest) returns (ConfirmViewResponse) {
+    option (google.api.http) = {
+      post: "/v1/views/{ref}:confirm"
+      body: "*"
+    };
+  }
+
+  // SetControl hands the browser to the human (automation is paused) or back to the agent.
+  rpc SetControl(SetControlRequest) returns (SetControlResponse) {
+    option (google.api.http) = {
+      post: "/v1/views:setControl"
+      body: "*"
+    };
+  }
+
+  // Heartbeat says that the page showing the browser is still open. The page sends one
+  // about every 25 seconds while the live view is on screen, and stops when it is closed or
+  // has been hidden for a while. agentbox counts it as activity on the browser and keeps a
+  // browser under human control with the human only while heartbeats arrive: after 90
+  // seconds without one, control returns to the agent. The answer says who drives the
+  // browser now and whether it still runs, so the page shows what is true.
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse) {
+    option (google.api.http) = {
+      post: "/v1/views:heartbeat"
+      body: "*"
+    };
+  }
+}
+
+message GetViewRequest {
+  // The random reference from the view link (/view/{ref}). Not a capability.
+  string ref = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+}
+
+message GetViewResponse {
+  // Name and environment of the browser, for the confirmation text.
+  string browser_name = 1;
+  string environment = 2;
+  // When the view request stops being redeemable.
+  google.protobuf.Timestamp expire_time = 3;
+}
+
+message ConfirmViewRequest {
+  string ref = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+}
+
+message ConfirmViewResponse {
+  // Presigned AWS DCV address. A bearer capability: it goes to the viewer component in the
+  // user's browser and nowhere else.
+  string live_view_url = 1;
+  // When the address stops accepting new connections.
+  google.protobuf.Timestamp expire_time = 2;
+  // The viewport of the remote browser, which the viewer component must match.
+  int32 viewport_width = 3;
+  int32 viewport_height = 4;
+  // Opaque handle for SetControl and Heartbeat. It stays valid while the page sends
+  // heartbeats and for ten minutes after the last one.
+  string control_handle = 5;
+}
+
+// Control is who drives the browser.
+enum Control {
+  CONTROL_UNSPECIFIED = 0;
+  CONTROL_AGENT = 1;
+  CONTROL_HUMAN = 2;
+}
+
+message SetControlRequest {
+  string control_handle = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+  Control control = 2 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+}
+
+message SetControlResponse {
+  // Who drives the browser now, as agentbox confirmed it.
+  Control control = 1;
+}
+
+message HeartbeatRequest {
+  string control_handle = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+}
+
+message HeartbeatResponse {
+  // Who drives the browser now. Unset when the browser has ended.
+  Control control = 1;
+  // The browser no longer runs: it was stopped, was idle, or reached its lifetime.
+  bool ended = 2;
+  // The latest moment the browser ends, whatever is done with it. Unset when it has ended.
+  google.protobuf.Timestamp expire_time = 3;
+}

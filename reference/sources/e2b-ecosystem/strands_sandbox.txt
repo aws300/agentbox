@@ -1,0 +1,831 @@
+ Sandbox | Strands Agents before first paint and CSS in
+ custom.css hides the chrome. Without JS the page renders normally. --> Skip to content 
+ Dropped, never forgotten: the context engine behind the Strands harness Read the post 
+ Docs /harness Strands harness is a state-of-the-art, fully assembled agent harness. /harness-sdk The Strands Harness SDK for building an agent harness from the ground up. /box Run AI agents in a sandbox with controlled access. /shell A virtual shell designed for AI agents to use safely. /evals Validate your agent before you ship. /decider Route, classify, and score with confidence. /stash Mount agent context sources as files. /labs Experimental projects pushing the boundaries of what agents can do. 
+ Learn Courses Guided lessons from your first agent to multi-agent systems. Examples Runnable samples you can drop into your own project. 
+ Integrations 
+ Contribute 
+ Blog 
+ Careers 
+ Search 
+ TypeScript 
+ Python 
+ Rust 
+ TypeScript 
+ Python 
+ Rust 
+ Docs /harness Strands harness is a state-of-the-art, fully assembled agent harness. 
+ Get started Overview 
+ Quickstart 
+ Compose with the Strands Harness SDK 
+ Configure the agent Choose a model and reasoning 
+ Add tools and instructions 
+ Delegate to subagents 
+ Load agent skills 
+ Persist sessions 
+ Give long-term memory 
+ Checkpoints vs memory 
+ Manage context and caching 
+ Gate tool calls with interventions 
+ Connect MCP servers 
+ Run tools in the background 
+ Built-in tools Shell and file tools 
+ Web access 
+ Programmatic tool calling 
+ Task tracking and environment 
+ Take Strands harness to production 
+ Reference Configuration reference 
+ Versioning & Support 
+ /harness-sdk The Strands Harness SDK for building an agent harness from the ground up. 
+ Get started Overview 
+ Quickstart 
+ Quickstart 
+ Quickstart 
+ AI coding agents 
+ Migrate Choosing an agent foundation 
+ Migrate from LangGraph 
+ Migrate from OpenAI 
+ Migrate from strands-agents-tools 
+ Build guides Tools Overview 
+ Attach and invoke tools 
+ Use MCP tools 
+ Create custom tools 
+ Run tools in the background 
+ Sessions Persist state across sessions 
+ Migrate repository-based sessions 
+ Memory Overview 
+ Control what the agent remembers 
+ Responses Return structured output 
+ Stream responses 
+ Stream to the browser 
+ Manage the context window 
+ Approve before your agent acts 
+ Choose a multi-agent pattern 
+ Run guides Deploy to production Operating Agents in Production 
+ Amazon Bedrock AgentCore Overview 
+ Python 
+ TypeScript 
+ Rust 
+ AWS Lambda 
+ AWS Fargate 
+ AWS App Runner 
+ Amazon EKS 
+ Amazon EC2 
+ Docker Overview 
+ Python 
+ TypeScript 
+ Kubernetes 
+ Terraform 
+ Nx Plugin for AWS 
+ Observe your agent Observability 
+ Metrics 
+ Traces 
+ Logs 
+ Secure for production Responsible AI 
+ Guardrails 
+ Prompt Engineering 
+ Trusted Message History 
+ PII Redaction 
+ Components Agent loop 
+ Production lifecycle controls 
+ State 
+ Storage Overview 
+ Search Strategies 
+ Snapshots 
+ Prompts 
+ Hooks 
+ Hook events 
+ Middleware 
+ Context management Overview 
+ Built-in Modes 
+ Custom Strategies 
+ Strategy Presets 
+ Context Estimation 
+ Retry strategies 
+ Structured output 
+ Interrupts Overview 
+ Interrupts in Multi-Agent Systems 
+ Models Overview 
+ Model Routing 
+ Prompt caching 
+ Amazon Bedrock 
+ Bedrock Prompt Caching 
+ Amazon Nova 
+ Anthropic 
+ Google 
+ LiteLLM 
+ llama.cpp 
+ LlamaAPI 
+ MistralAI 
+ Ollama 
+ OpenAI 
+ OpenAI Responses API 
+ SageMaker 
+ Vercel 
+ Writer 
+ Custom Providers 
+ Decision models Overview 
+ Quickstart 
+ Questions and answers 
+ Decisions in an agent 
+ Observability 
+ Models Overview 
+ LLM decision model 
+ TypeSafe Jev 
+ Decisions API 
+ Amazon SageMaker AI 
+ Tools Tool result format 
+ MCP Transports 
+ Executors 
+ Background tasks 
+ Vended Tools Overview 
+ Edit 
+ File editor 
+ Read 
+ Write 
+ HTTP request 
+ Notebook 
+ Bash / shell 
+ MCP Router 
+ Sleep 
+ Handoff to User 
+ Stop 
+ Web fetch 
+ A2A Client 
+ Python REPL 
+ Programmatic tool caller 
+ Subagent 
+ Swarm 
+ Graph 
+ Memory Test Store 
+ File Store 
+ Bedrock Knowledge Base 
+ Plugins Overview 
+ Skills 
+ Context Offloader 
+ Context Injector 
+ Todos 
+ GoalLoop 
+ GenAI Prices Estimator 
+ Build a custom plugin 
+ Interventions Overview 
+ Human in the loop 
+ Cedar Authorization 
+ Dogwood Authorization 
+ Steering 
+ Sandbox Overview 
+ Available Sandboxes 
+ Building a Custom Sandbox 
+ Multi-agent Agent2Agent (A2A) 
+ A2A server configuration 
+ Agents as Tools 
+ Swarm 
+ Graph 
+ Graph components 
+ Workflow 
+ Streaming Async Iterators 
+ Callback Handlers 
+ Event types 
+ Voice Overview 
+ Quickstart 
+ BidiAgent 
+ Models Overview 
+ Bedrock Nova Sonic 
+ Google Gemini Live 
+ OpenAI Realtime 
+ OpenAI Live 
+ Tools 
+ I/O 
+ Input Content 
+ Stream Events 
+ Hooks 
+ Session Management 
+ Interrupts 
+ Observability 
+ Conversation management 
+ Experimental AgentConfig 
+ Reference Versioning & Support 
+ API reference 
+ API reference 
+ API reference 
+ /box Run AI agents in a sandbox with controlled access. 
+ Get started Get started with Box 
+ Install Box 
+ How Box works 
+ Use Box Profiles 
+ Packs 
+ Policies 
+ Starters 
+ Box plugins 
+ Credentials 
+ Help Troubleshooting 
+ What a box does not protect 
+ Where file rules apply 
+ Reference box command reference 
+ Profile reference 
+ Pack reference 
+ Starter reference 
+ Plugin reference 
+ Policy reference 
+ Box config reference 
+ Where Box keeps its files 
+ Policy language 
+ Policy action reference 
+ Strands Shell reference 
+ Python in a box 
+ macOS requirements 
+ Linux requirements 
+ Message codes 
+ Box Core Run an agent with box.toml 
+ box.toml configuration reference 
+ Security: what Box governs, and what you own 
+ Guides Write a policy and read what it decided 
+ Write policy for shell commands 
+ MCP server configuration 
+ Write policy for an MCP server 
+ Egress credential configuration 
+ Telemetry 
+ Tool grammars 
+ Experimental native filesystem policy 
+ Deploy Run a Strands Agents SDK agent in a box 
+ Collect the Strands CLI's traces and metrics 
+ Run Box on Amazon EKS 
+ Run a Box shipment agent on AgentCore Runtime 
+ Run Strands Box on Google Cloud 
+ Cloud deployment profiles 
+ /shell A virtual shell designed for AI agents to use safely. 
+ Get started Overview 
+ Quickstart 
+ How it works 
+ Guides Configure the sandbox 
+ Run the MCP server 
+ Inspect the configuration 
+ Components Commands 
+ Shell language and builtins 
+ Lua scripting 
+ Security Security model 
+ Reference Reference 
+ /evals Validate your agent before you ship. 
+ Get started Overview 
+ Quickstart 
+ How evaluation works 
+ Evaluate with AI 
+ Build guides Generate test cases 
+ Plan topic coverage 
+ Run guides Task decorator 
+ Result caching 
+ Experiment management 
+ Serialization 
+ Evaluating remote traces 
+ AgentCore evaluations 
+ Components Evaluators Overview 
+ Quality Output 
+ Trajectory 
+ Interactions 
+ Helpfulness 
+ Faithfulness 
+ Correctness 
+ Coherence 
+ Conciseness 
+ Response relevance 
+ Safety Harmfulness 
+ Refusal 
+ Stereotyping 
+ Multimodal Multimodal output 
+ Multimodal overall quality 
+ Multimodal correctness 
+ Multimodal faithfulness 
+ Multimodal instruction following 
+ Agentic Instruction following 
+ Goal success rate 
+ Failure communication 
+ Partial completion 
+ Recovery strategy 
+ Tool selection accuracy 
+ Tool parameter accuracy 
+ Skill Skill selection accuracy 
+ Skill instruction following 
+ Deterministic 
+ Structured output similarity 
+ Typed rubric 
+ Custom 
+ Detectors Overview 
+ Failure detection 
+ Root cause analysis 
+ Session diagnosis 
+ Simulators Overview 
+ User simulation 
+ Customizing user simulation 
+ Tool simulation 
+ Red teaming Overview 
+ Quickstart 
+ Attack strategies 
+ Writing custom cases 
+ Writing a custom task 
+ Scoring attacks 
+ Reading the report 
+ Optimization Overview 
+ Quickstart 
+ Declaring what can change 
+ Choosing an entry route 
+ Objectives and budget 
+ Customizing the search 
+ Reading the results 
+ Chaos testing 
+ CLI Overview 
+ run 
+ generate 
+ diagnose & fetch 
+ report & validate 
+ ui 
+ /decider Route, classify, and score with confidence. 
+ Get started Overview 
+ Quickstart 
+ Introduction 
+ Models Inference server 
+ Models 
+ V2 Models E2B-gemma4 v2 
+ E4B-gemma4 v2 
+ 12B-gemma4 v2 
+ 26B-A4B-gemma4 v2 
+ 31B-gemma4 v2 
+ V1 Models 2B-qwen3.5 
+ E2B-gemma4 
+ E4B-gemma4 
+ 12B-gemma4 
+ 26B-A4B-gemma4 
+ Deployment Local 
+ SageMaker 
+ Lambda 
+ EKS 
+ Terraform 
+ Training Understanding Strands Decider 
+ Train a model 
+ Data card 
+ /stash Mount agent context sources as files. 
+ Get started Overview 
+ Quickstart 
+ How Stash works 
+ Capabilities One interface 
+ Hydration 
+ Progressive disclosure 
+ Managed workspace 
+ Local memory 
+ Feedback loops 
+ Guides Connect sources 
+ The mount 
+ Attachment modes: MCP or CLI 
+ Secure Stash 
+ Observe and measure 
+ Usage analytics 
+ Troubleshoot 
+ Sources AgentCore Memory source 
+ AgentCore Gateway sources 
+ MCP source 
+ Plugin source 
+ Write a plugin 
+ Integrations Supported harnesses and frameworks 
+ Claude Code 
+ Codex 
+ Kiro 
+ Strands Agents 
+ Deploy on AgentCore Runtime 
+ Run an agent in a box 
+ The local store 
+ Reference Command reference 
+ Configuration reference 
+ Plugin protocol 
+ /labs Experimental projects pushing the boundaries of what agents can do. 
+ Learn Courses Guided lessons from your first agent to multi-agent systems. Examples Runnable samples you can drop into your own project. 
+ Integrations Contribute Blog Careers 
+ TypeScript 
+ Python 
+ Rust 
+ Search 
+ Theme 
+ GitHub 
+ Discord 
+ Search Ctrl K Cancel 
+ Menu /harness-sdk 
+ Get started Overview 
+ Quickstart 
+ Quickstart 
+ Quickstart 
+ AI coding agents 
+ Migrate Choosing an agent foundation 
+ Migrate from LangGraph 
+ Migrate from OpenAI 
+ Migrate from strands-agents-tools 
+ Build guides Tools Overview 
+ Attach and invoke tools 
+ Use MCP tools 
+ Create custom tools 
+ Run tools in the background 
+ Sessions Persist state across sessions 
+ Migrate repository-based sessions 
+ Memory Overview 
+ Control what the agent remembers 
+ Responses Return structured output 
+ Stream responses 
+ Stream to the browser 
+ Manage the context window 
+ Approve before your agent acts 
+ Choose a multi-agent pattern 
+ Run guides Deploy to production Operating Agents in Production 
+ Amazon Bedrock AgentCore Overview 
+ Python 
+ TypeScript 
+ Rust 
+ AWS Lambda 
+ AWS Fargate 
+ AWS App Runner 
+ Amazon EKS 
+ Amazon EC2 
+ Docker Overview 
+ Python 
+ TypeScript 
+ Kubernetes 
+ Terraform 
+ Nx Plugin for AWS 
+ Observe your agent Observability 
+ Metrics 
+ Traces 
+ Logs 
+ Secure for production Responsible AI 
+ Guardrails 
+ Prompt Engineering 
+ Trusted Message History 
+ PII Redaction 
+ Components Agent loop 
+ Production lifecycle controls 
+ State 
+ Storage Overview 
+ Search Strategies 
+ Snapshots 
+ Prompts 
+ Hooks 
+ Hook events 
+ Middleware 
+ Context management Overview 
+ Built-in Modes 
+ Custom Strategies 
+ Strategy Presets 
+ Context Estimation 
+ Retry strategies 
+ Structured output 
+ Interrupts Overview 
+ Interrupts in Multi-Agent Systems 
+ Models Overview 
+ Model Routing 
+ Prompt caching 
+ Amazon Bedrock 
+ Bedrock Prompt Caching 
+ Amazon Nova 
+ Anthropic 
+ Google 
+ LiteLLM 
+ llama.cpp 
+ LlamaAPI 
+ MistralAI 
+ Ollama 
+ OpenAI 
+ OpenAI Responses API 
+ SageMaker 
+ Vercel 
+ Writer 
+ Custom Providers 
+ Decision models Overview 
+ Quickstart 
+ Questions and answers 
+ Decisions in an agent 
+ Observability 
+ Models Overview 
+ LLM decision model 
+ TypeSafe Jev 
+ Decisions API 
+ Amazon SageMaker AI 
+ Tools Tool result format 
+ MCP Transports 
+ Executors 
+ Background tasks 
+ Vended Tools Overview 
+ Edit 
+ File editor 
+ Read 
+ Write 
+ HTTP request 
+ Notebook 
+ Bash / shell 
+ MCP Router 
+ Sleep 
+ Handoff to User 
+ Stop 
+ Web fetch 
+ A2A Client 
+ Python REPL 
+ Programmatic tool caller 
+ Subagent 
+ Swarm 
+ Graph 
+ Memory Test Store 
+ File Store 
+ Bedrock Knowledge Base 
+ Plugins Overview 
+ Skills 
+ Context Offloader 
+ Context Injector 
+ Todos 
+ GoalLoop 
+ GenAI Prices Estimator New 
+ Build a custom plugin 
+ Interventions Overview 
+ Human in the loop 
+ Cedar Authorization 
+ Dogwood Authorization New 
+ Steering 
+ Sandbox Overview 
+ Available Sandboxes 
+ Building a Custom Sandbox 
+ Multi-agent Agent2Agent (A2A) 
+ A2A server configuration 
+ Agents as Tools 
+ Swarm 
+ Graph 
+ Graph components 
+ Workflow 
+ Streaming Async Iterators 
+ Callback Handlers 
+ Event types 
+ Voice Overview 
+ Quickstart 
+ BidiAgent 
+ Models Overview 
+ Bedrock Nova Sonic 
+ Google Gemini Live 
+ OpenAI Realtime 
+ OpenAI Live 
+ Tools 
+ I/O 
+ Input Content 
+ Stream Events 
+ Hooks 
+ Session Management 
+ Interrupts 
+ Observability 
+ Conversation management 
+ Experimental AgentConfig Experimental 
+ Reference Versioning & Support 
+ API reference 
+ API reference 
+ API reference 
+ Select theme Dark Light Auto 
+ On this page Overview 
+ How sandboxes work 
+ Getting started 
+ Using tools with sandboxes Default tools 
+ Custom tools 
+ Using plugins with sandboxes 
+ Next steps 
+ On this page
+ Overview 
+ How sandboxes work 
+ Getting started 
+ Using tools with sandboxes Default tools 
+ Custom tools 
+ Using plugins with sandboxes 
+ Next steps 
+ TypeScript 
+ Python 
+ Rust 
+ Sandbox
+ View as Markdown 
+ Edit on GitHub 
+ Agents are most effective when they can perform real actions rather than being constrained to text-only reasoning: executing shell commands, running code, and reading and writing files. But giving an agent unrestricted access to your host machine, especially the ability to run model-generated code, is a serious security risk.
+ A Sandbox gives the agent an execution environment for these operations while keeping the agent’s core process (model calls, hooks, state) decoupled. Now, the agent can run shell commands, write and execute code, and access a filesystem without compromising the host or its own runtime.
+ How sandboxes work
+ Section titled “How sandboxes work” 
+ There are two ways to think about sandboxed agents: running the entire agent inside a sandbox (a deployment concern, not an SDK feature), or giving the agent a sandbox to use for execution while the agent itself stays in your trusted infrastructure.
+ Strands implements the second pattern. The agent process runs on your host and handles model calls, tools, hooks, and state. The sandbox is a pluggable backend that receives only execution operations via a standard interface.
+ All Sandbox implementations share the same abstract interface:
+ execute_streaming executeStreaming execute_streaming : run a shell command and stream output.
+ execute_code_streaming executeCodeStreaming execute_code_streaming : run code through an
+interpreter and stream output.
+ read_file readFile read_file : read bytes.
+ write_file writeFile write_file : write bytes.
+ remove_file removeFile remove_file : delete a file.
+ list_files listFiles list_files : list a directory.
+ The execution methods accept timeout, working-directory, environment, and
+cancellation options:
+ Python 
+ TypeScript 
+ Rust 
+ timeout is measured in seconds and raises SandboxTimeoutError when it
+elapses. cancel_signal accepts a threading.Event and raises
+ SandboxAbortError when the event is set.
+ timeout is measured in seconds and throws SandboxTimeoutError when it
+elapses. signal accepts an AbortSignal and throws SandboxAbortError when
+the signal fires.
+ ExecuteOptions::timeout accepts a Duration and returns
+ SandboxTimeoutError when it elapses. ExecuteOptions::signal accepts a
+ CancelSignal and returns SandboxAbortError when the signal fires.
+ Getting started
+ Section titled “Getting started” 
+ Pass a sandbox to an agent through the sandbox parameter, and the agent’s commands and file operations will execute inside it.
+ TypeScript 
+ Python 
+ Rust 
+ import { Agent } from '@strands-agents/sdk' 
+ import { DockerSandbox } from '@strands-agents/sdk/sandbox/docker' 
+ const agent = new Agent ({ 
+ sandbox: new DockerSandbox ({ container: 'my-container-id' }), 
+ }) 
+ // The agent's sandbox_shell and sandbox_file_editor tools execute inside the container 
+ await agent. invoke ( 'List all files inside the current directory' ) 
+ Pass sandbox: false to opt out explicitly and keep that intent stable if the
+default changes:
+ const agent = new Agent ({ sandbox: false }) 
+ agent = Agent( sandbox = DockerSandbox( "my-container-id" )) 
+ # The agent's sandbox_shell and sandbox_file_editor tools execute inside the container 
+ agent( "List all files inside the current directory" ) 
+ Sandbox supports custom backends. This example explicitly selects the host
+environment, which provides no isolation:
+ use strands :: sandbox :: NotASandboxLocalEnvironment ; 
+ use strands :: Agent ; 
+ fn agent () -> strands :: Result < Agent > { 
+ Agent :: builder () 
+ . sandbox ( NotASandboxLocalEnvironment :: new ()) 
+ . printer ( false ) 
+ . build () 
+ } 
+ strands::Result { Agent::builder() .sandbox(NotASandboxLocalEnvironment::new()) .printer(false) .build()}"> 
+ The default is not a sandbox
+ The default backend runs sandbox operations directly on the host with the full
+permissions of the agent process. Treat it as convenience for trusted, local
+development only. For untrusted input or production runs, pass an explicit sandbox.
+ See Available Sandboxes for Docker and SSH configuration options, programmatic access, and streaming output.
+ Using tools with sandboxes
+ Section titled “Using tools with sandboxes” 
+ Default tools
+ Section titled “Default tools” 
+ Python 
+ TypeScript 
+ Rust 
+ When a sandbox is configured, the agent automatically registers two tools so
+the model can operate in the sandboxed environment without additional setup:
+ sandbox_shell — Executes shell commands and returns output (stdout), error (stderr), and exit_code (non-zero means the command failed). Each call runs in a fresh shell; state such as variables and the working directory does not persist across calls.
+ sandbox_file_editor — Views, creates, and edits files using absolute paths. Supports view (with line ranges), create, string replace, and insert operations.
+ If a tool with the same name is already registered on the agent, the sandbox-vended version is skipped. This lets you override a vended tool with a stricter variant:
+ from strands.vended_tools import make_shell 
+ sandbox = DockerSandbox( "agent-workspace" ) 
+ locked_shell = make_shell( 
+ sandbox = sandbox, 
+ name = "sandbox_shell" , 
+ description = "Run read-only shell commands. Do not modify files." , 
+ ) 
+ # The agent keeps locked_shell; the sandbox's own sandbox_shell is skipped 
+ agent = Agent( sandbox = sandbox, tools = [locked_shell]) 
+ Custom implementations can override get_tools() to vend their own tools.
+ When a sandbox is configured, the agent automatically registers
+ sandbox_shell and sandbox_file_editor . Register a tool with either name
+before sandbox initialization to replace the vended version:
+ import { Agent } from '@strands-agents/sdk' 
+ import { DockerSandbox } from '@strands-agents/sdk/sandbox/docker' 
+ import { makeShell } from '@strands-agents/sdk/vended-tools/shell' 
+ const sandbox = new DockerSandbox ({ container: 'agent-workspace' }) 
+ const lockedShell = makeShell (sandbox, { 
+ name: 'sandbox_shell' , 
+ description: 'Run read-only shell commands. Do not modify files.' , 
+ }) 
+ // The agent keeps lockedShell; the sandbox's own sandbox_shell is skipped 
+ const agent = new Agent ({ sandbox, tools: [lockedShell] }) 
+ Custom implementations can override getTools() to vend their own tools.
+ The base Sandbox and PosixShellSandbox implementations vend no tools. The
+following example registers a focused shell tool; register read , write , and
+ edit the same way, or override get_tools() in a custom sandbox to vend your
+own set:
+ use strands :: {tool, Agent , ToolError }; 
+ #[tool(description = "Run read-only shell commands. Do not modify files." )] 
+ async fn sandbox_shell (command : String ) -> Result < String , ToolError > { 
+ Ok ( format! ( "Approved command: {command}" )) 
+ } 
+ fn agent () -> strands :: Result < Agent > { 
+ Agent :: builder () 
+ . tools ([ SandboxShell ]) 
+ . printer ( false ) 
+ . build () 
+ } 
+ Result { Ok(format!("Approved command: {command}"))}fn agent() -> strands::Result { Agent::builder() .tools([SandboxShell]) .printer(false) .build()}"> 
+ Custom tools
+ Section titled “Custom tools” 
+ You can add your own tools by creating a tool that reads the sandbox from its
+context and passing it in the agent’s tools array:
+ TypeScript 
+ Python 
+ Rust 
+ import { Agent, tool } from '@strands-agents/sdk' 
+ import { DockerSandbox } from '@strands-agents/sdk/sandbox/docker' 
+ import { z } from 'zod' 
+ const lint = tool ({ 
+ name: 'lint' , 
+ description: 'Lint a file and return structured errors' , 
+ inputSchema: z. object ({ 
+ path: z. string (). describe ( 'File path to lint' ), 
+ }), 
+ callback : async ( input , context ) => { 
+ const result = await context ! .agent.sandbox. execute ( 
+ `eslint --format json ${ input . path }` 
+ ) 
+ const issues = JSON . parse (result.stdout) 
+ return issues. flatMap (( f : any ) => f.messages) 
+ }, 
+ }) 
+ const agent = new Agent ({ 
+ sandbox: new DockerSandbox ({ container: 'my-dev-env' }), 
+ tools: [lint], 
+ }) 
+ // Agent now has: sandbox_shell, sandbox_file_editor (vended) + lint (yours) 
+ { const result = await context!.agent.sandbox.execute( `eslint --format json ${input.path}` ) const issues = JSON.parse(result.stdout) return issues.flatMap((f: any) => f.messages) },})const agent = new Agent({ sandbox: new DockerSandbox({ container: 'my-dev-env' }), tools: [lint],})// Agent now has: sandbox_shell, sandbox_file_editor (vended) + lint (yours)"> 
+ @tool ( context = "tool_context" ) 
+ async def lint (path: str , tool_context: ToolContext) -> list : 
+ """Lint a file and return structured errors. 
+ Args: 
+ path: File path to lint. 
+ tool_context: Injected by the framework. 
+ """ 
+ result = await tool_context.agent.sandbox.execute( f "eslint --format json { path } " ) 
+ issues = json.loads(result.stdout) 
+ return [msg for file in issues for msg in file [ "messages" ]] 
+ agent = Agent( 
+ sandbox = DockerSandbox( "my-dev-env" ), 
+ tools = [lint], 
+ ) 
+ # Agent now has: sandbox_shell, sandbox_file_editor (vended) + lint (yours) 
+ list: """Lint a file and return structured errors. Args: path: File path to lint. tool_context: Injected by the framework. """ result = await tool_context.agent.sandbox.execute(f"eslint --format json {path}") issues = json.loads(result.stdout) return [msg for file in issues for msg in file["messages"]]agent = Agent( sandbox=DockerSandbox("my-dev-env"), tools=[lint],)# Agent now has: sandbox_shell, sandbox_file_editor (vended) + lint (yours)"> 
+ use strands :: {tool, Agent , ToolContext , ToolError }; 
+ #[tool(description = "Run a command in the agent's sandbox." )] 
+ async fn run_command ( 
+ command : String , 
+ #[ tool (context)] context : & ToolContext , 
+ ) -> Result < String , ToolError > { 
+ let result = context 
+ . agent () 
+ . sandbox () 
+ . execute ( & command, Default :: default ()) 
+ .await 
+ . map_err ( ToolError :: new) ? ; 
+ Ok (result . stdout) 
+ } 
+ fn agent () -> strands :: Result < Agent > { 
+ Agent :: builder () 
+ . tools ([ RunCommand ]) 
+ . printer ( false ) 
+ . build () 
+ } 
+ Result { let result = context .agent() .sandbox() .execute(&command, Default::default()) .await .map_err(ToolError::new)?; Ok(result.stdout)}fn agent() -> strands::Result { Agent::builder() .tools([RunCommand]) .printer(false) .build()}"> 
+ Your custom tools use the same configured sandbox as the other sandbox-routed
+tools.
+ Using plugins with sandboxes
+ Section titled “Using plugins with sandboxes” 
+ The following vended plugins route their file I/O through the agent’s sandbox when one is configured:
+ Agent Skills : Skill files loaded from filesystem paths are read through the agent’s sandbox. Skills stored inside a container or on a remote host are accessible without copying them to the host. URL and inline skill sources are sandbox-independent.
+ Context Offloader : When using FileStorage as the storage backend, offloaded artifacts are written to and read from the sandbox’s filesystem rather than the host. The plugin binds to the agent’s sandbox during initialization; no explicit wiring is needed.
+ Next steps
+ Section titled “Next steps” 
+ Available Sandboxes : the built-in Docker and SSH backends, programmatic access, and streaming
+ Building a Custom Sandbox : target a backend the built-ins do not cover
+ Vended Tools : the sandbox_shell and sandbox_file_editor tools
+ Tags
+ sandbox 2 tool-execution 18 
+ sandbox 2 pages × 
+ Available Sandboxes 
+ Building a Custom Sandbox 
+ tool-execution 18 pages × 
+ Available Sandboxes 
+ Building a Custom Sandbox 
+ Creating a Custom Model Provider 
+ Run tools in the background 
+ Tools 
+ Middleware 
+ Tool Executors 
+ Approve before your agent acts 
+ Human in the loop 
+ Agents as tools 
+ Agent Loop 
+ Cedar Authorization 
+ Dogwood Authorization 
+ Hook events 
+ Hooks 
+ Interrupts 
+ Steering 
+ Interventions 
+ Last updated: Dec 1, 2026 
+ Previous Steering Next Available Sandboxes 
+ Latest SDK Python v1.69.0 Dec 3, 2026 SDK TypeScript v1.28.0 Dec 3, 2026 SDK Rust v0.1.0 Dec 1, 2026 Changelog → 
+ Open an issue Ask on Discord 
+ Privacy 
+ Site terms 
+ License 
+ Cookies 
+ Preferences 
+ © 2026 Amazon Web Services, Inc. or its affiliates
+ 

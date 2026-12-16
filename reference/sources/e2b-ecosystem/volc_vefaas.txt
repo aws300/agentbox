@@ -1,0 +1,509 @@
+ 
+ E2B 兼容性说明--函数服务-火山引擎 
+ 文档中心
+ 登录 注册 
+ 函数服务
+ 文档指南 
+ 函数服务
+ 函数服务
+ 文档指南 
+ 请输入 
+ 产品动态 
+ 新功能发布记录 
+ 产品公告 
+ 【产品变更】Python 3.8 运行时下线 
+ 【计费变更】函数服务部分计费单价变更通知 
+ 【计费变更】函数服务 CPU 实例计费项变更通知 
+ 【产品变更】函数服务支持华南1（广州）地域 
+ 【产品变更】函数服务支持亚太东南（柔佛）地域 
+ 【产品变更】函数服务下线试用资源包 
+ 【产品变更】函数服务新增预留实例功能和公网出流量计费相关通知 
+ 【产品变更】函数服务支持华东 2（上海）地域 
+ 【产品变更】函数服务正式商业化公告 
+ 安全公告 
+ React反序列化代码执行漏洞通告（CVE-2025-55182） 
+ 产品简介 
+ 什么是函数服务 
+ 产品优势 
+ 产品功能 
+ 应用场景 
+ 基本概念 
+ 开服地域 
+ 使用限制 
+ 产品计费 
+ 计费概述 
+ 计费类型 
+ 按量计费-函数服务 
+ 按量计费-云沙箱 
+ 资源包 
+ 查询云沙箱实例分账账单 
+ 退订说明 
+ 欠费说明 
+ 税费及发票 
+ 代金券管理 
+ 快速入门 
+ 函数部署快速入门 
+ 云沙箱部署快速入门 
+ 用户指南 
+ 概览 
+ 选型指南 
+ 应用 
+ 应用概述 
+ 管理应用 
+ 自动构建和部署的应用 
+ 应用广场 
+ AI 云原生 
+ Computer Use Agent 
+ Computer Use Agent 介绍 
+ 一键部署 Computer Use Agent 应用 
+ Browser Session 
+ Browser MCP Server 使用说明 
+ 一键部署 Browser Session 应用 
+ Mobile Use Agent 介绍与快速部署指南 
+ Long-term Memory Agent 
+ Long-term Memory Agent 介绍 
+ 一键部署Long-term Memory Agent 应用 
+ Gem Browser 
+ 一键部署 Gem Browser 应用 
+ 图像生成 
+ 一键部署 AI 绘画 Stable Diffusion 应用 
+ WEB 开发框架 
+ 一键部署 Express 应用 
+ 一键部署 Web 应用 
+ Web 应用 
+ Coze 
+ 一键部署 Coze Studio 应用 
+ 一键部署 Coze Loop 应用 
+ 音视频处理 
+ 一键部署 FFmpeg 视频截帧应用 
+ 函数 
+ 函数概述 
+ 创建函数 
+ 函数创建方式选型 
+ 创建任务 
+ 创建事件函数 
+ Web 应用函数 
+ 创建 Web 应用 
+ 创建自定义运行时 
+ 开发调试 
+ 微服务应用函数 
+ 创建微服务应用 
+ 添加 CLB 访问配置 
+ 弹性伸缩 
+ 应用启停 
+ GPU 函数 
+ Serverless GPU 概述 
+ GPU 函数管理 
+ 测试函数 
+ 管理函数 
+ 管理触发器 
+ 触发器概述 
+ 触发器事件消息结构 
+ 创建 Timer 触发器 
+ 创建 API 网关触发器 
+ 创建 Kafka 触发器 
+ 创建 BMQ 触发器 
+ 创建 RocketMQ 触发器 
+ 创建 TOS 触发器 
+ 创建 TLS 触发器 
+ 管理触发器 
+ 发布函数 
+ 发布函数 
+ 观测发布过程 
+ 发布记录 
+ 版本记录 
+ 查看监控与日志 
+ 监控概览 
+ 一键开启 veFaaS 应用监控 
+ 开启日志投递 
+ 日志管理 
+ 查询函数运行日志 
+ 日志结构说明 
+ 高级配置 
+ 函数配置 
+ 存储 
+ 函数存储选型 
+ 挂载 NAS 文件存储 
+ 挂载 TOS 对象存储 
+ 异步任务 
+ 异步任务概述 
+ 配置异步任务 
+ 提交任务 
+ 任务管理 
+ 任务观测 
+ 项目管理 
+ 标签管理 
+ 资源管理 
+ 函数资源统计 
+ 预留实例 
+ 资源分配 
+ GPU 函数资源管理 
+ 账号资源统计 
+ 账号资源统计（含 GPU） 
+ 云沙箱 
+ 云沙箱概述 
+ 沙箱应用 
+ 沙箱应用管理 
+ 沙箱应用高级配置 
+ 沙箱应用配置泛域名 
+ 沙箱应用对接 E2B 协议 
+ E2B 兼容性说明 
+ 沙箱实例 
+ 沙箱实例管理 
+ 沙箱实例预热池 
+ 沙箱实例暂停和恢复 
+ 沙箱实例自动恢复 
+ 订阅沙箱实例事件通知 
+ 沙箱实例挂载 EFS 持久化存储 
+ 沙箱镜像 
+ 云沙箱模板 
+ All-in-One Sandbox 
+ 一键部署 All-in-One Sandbox 应用 
+ 开发指南 
+ veFaaS 函数开发 
+ 代码开发概述 
+ Python 运行时 
+ 概述 
+ 开发方法 
+ 日志采集 
+ 部署方法 
+ 依赖安装 
+ Golang 运行时 
+ 概述 
+ 开发方法 
+ 日志采集 
+ 部署方法 
+ Node.js 运行时 
+ 概述 
+ 开发方法 
+ 日志采集 
+ 部署方法 
+ 依赖安装 
+ Native 运行时 
+ 概述 
+ 开发方法（Web 应用） 
+ 开发方法（任务） 
+ 日志采集 
+ 镜像部署 
+ 代码包部署 
+ Native Python 运行时 
+ 概述 
+ 开发方法 
+ 日志采集 
+ 代码包部署 
+ Native Node.js 运行时 
+ 概述 
+ 开发方法 
+ 日志采集 
+ 代码包部署 
+ Serverless Devs 
+ Serverless Devs 快速入门 
+ Pulumi 
+ 最佳实践 
+ 授权 
+ IAM 授权最佳实践 
+ 通过 IAM 角色授予实例访问云服务的权限 
+ AI 应用 
+ 快速部署 SandboxFusion 代码沙箱 
+ 基于函数服务和方舟平台部署高代码 AI Chat 应用 
+ 通过 NAS 挂载 Stable Diffusion 自定义模型 
+ 基于 mini-swe-agent 执行 SWE-bench 评测 
+ 数据处理 
+ 通过函数服务同步 Kafka 数据到 ES 
+ 使用函数服务实现 TOS 上传文件实时自动解压 
+ 使用函数服务实现 NAS 文件系统读写 
+ 使用函数服务读写 TOS 挂载目录 
+ 功能应用 
+ 使用函数服务实现 TOS 触发 MCDN 刷新预热 
+ 使用函数实现 TOS 触发 CDN 刷新预热 
+ 使用函数服务定时触发 CDN 刷新预热 
+ 使用函数服务托管静态站点 
+ 使用函数服务快速搭建 NAS 可视化文件管理工具 
+ 函数管理 
+ 使用 veFaaS Code Deployer 插件管理函数 
+ 使用 veFaaS MCP 管理函数 
+ 云沙箱 
+ veRL 集成 veFaaS 云沙箱 
+ 解决方案 
+ 通过函数服务消费消息队列 RocketMQ 版 
+ 通过函数服务消费消息队列 Kafka 版 
+ 通过函数服务消费云原生消息引擎 BMQ 
+ 通过函数服务消费日志数据 
+ 常见问题 
+ 通用 FAQ 
+ 如何申请试用邀测功能？ 
+ 代码开发 
+ 什么是 initializer ？ 
+ 函数 
+ 为什么我的函数没有实例？ 
+ 函数实例什么时候会被缩容？ 
+ 如何设置函数的超时？ 
+ 为什么修改了配置/代码后未生效？ 
+ 函数实例提供临时存储目录吗？ 
+ 函数如何弹性扩缩容？ 
+ 如何安装代码包依赖？ 
+ 同步函数超时时间超过 900 秒该如何处理？ 
+ 函数如何访问公网？ 
+ 如何查询函数资源的用量和费用？ 
+ 云沙箱 
+ 如何获取云沙箱实例的访问入口？ 
+ 云沙箱的应用配置与实例配置是什么关系？ 
+ 函数版本 
+ 函数发布新版本的过程中，请求会被中断吗？ 
+ 触发器 
+ 触发器的 CloudEvents 格式是什么？ 
+ 函数扩缩容 
+ 冷启动包含哪些环节，耗时多长? 
+ API 参考 
+ API 发布历史 
+ API 错误码列表 
+ API 列表 
+ 调用方式 
+ 请求结构 
+ 服务地址 
+ 公共参数 
+ 签名机制 
+ 返回结果 
+ 云沙箱 
+ 沙箱实例 
+ CreateSandbox 
+ ListSandboxes 
+ DescribeSandbox 
+ SetSandboxTimeout 
+ KillSandbox 
+ PauseSandbox 
+ ResumeSandbox 
+ 沙箱镜像 
+ PrecacheSandboxImages 
+ GetSandboxImagePrecacheTicket 
+ ListSandboxImages 
+ DeleteSandboxImage 
+ CreateCustomImageRegistry 
+ GetCustomImageRegistry 
+ ListCustomImageRegistries 
+ UpdateCustomImageRegistry 
+ DeleteCustomImageRegistry 
+ 函数 
+ CreateFunction 
+ GetFunction 
+ UpdateFunction 
+ DeleteFunction 
+ ListFunctions 
+ CopyFunction 
+ Release 
+ GetReleaseStatus 
+ UpdateRelease 
+ AbortRelease 
+ GetRevision 
+ ListRevisions 
+ ListReleaseRecords 
+ GetImageSyncStatus 
+ 函数实例 
+ ListFunctionInstances 
+ GetFunctionInstanceLogs 
+ GenWebshellEndpoint 
+ 触发器 
+ ListTriggers 
+ GetRocketMQTrigger 
+ 定时触发器 
+ CreateTimer 
+ GetTimer 
+ UpdateTimer 
+ DeleteTimer 
+ Kafka 触发器 
+ CreateKafkaTrigger 
+ UpdateKafkaTrigger 
+ GetKafkaTrigger 
+ DeleteKafkaTrigger 
+ 异步任务 
+ TerminateAsyncTask 
+ ListAsyncTasks 
+ 依赖安装任务 
+ CreateDependencyInstallTask 
+ GetDependencyInstallTaskStatus 
+ TerminateDependencyInstallTask 
+ GetDependencyInstallTaskLogDownloadURI 
+ SDK 参考 
+ SDK 概览 
+ Go SDK 使用案例 
+ Python SDK 使用案例 
+ Node.js SDK 使用案例 
+ CLI 参考 
+ 准备工作 
+ CLI 安装 
+ 快速入门 
+ 基于模板创建应用 
+ 基于现有代码创建应用 
+ 在 Trae 中使用函数服务 
+ 通过 Skill 使用函数服务 
+ 相关协议 
+ 函数服务专用服务条款 
+ 函数服务产品服务等级协议 
+ 文档首页
+ 函数服务 用户指南 云沙箱 沙箱应用 E2B 兼容性说明 
+ 沙箱应用
+ E2B 兼容性说明
+ 安装 火山引擎技能包 用你的 Agent 查文档、问用法
+ E2B 兼容性说明
+ 复制全文 
+ 下载 pdf 
+ 我的收藏 
+ 文档反馈
+ 问问助手
+ 函数服务云沙箱在接口层兼容 E2B 协议，并支持向任意沙箱镜像动态注入 Envd 运行时，业务无需改造镜像即可直接使用 E2B 官方 SDK。本文为您介绍 veFaaS 云沙箱对 E2B 官方 SDK 的兼容范围。 ​ 
+ 背景信息 ​ 
+ E2B 是面向 AI Agent 和大模型应用的代码执行沙箱协议，提供隔离的云端运行环境，让 Agent 可以安全地执行代码、运行终端命令、读写文件并访问容器内端口。E2B 的目标是把代码执行环境标准化，避免开发者为每个 Agent 场景单独设计一套容器调度、隔离和生命周期管理逻辑。 ​ 
+ 接入方式 ​ 
+ E2B 应用接入 veFaaS 云沙箱的方法参见 沙箱应用对接 E2B 协议 。 ​ 
+ 兼容概览 ​ 
+ ​ 能力模块 ​ 
+ 说明 ​ 
+ 能力模块 ​ 
+ 说明 ​ 
+ Sandbox ​ 
+ 沙箱实例生命周期管理，包括创建连接、暂停恢复、终止、超时设置及访问地址获取等。 ​ 
+ Commands ​ 
+ 进程和命令管理，提供命令执行、进程管理、终端连接、输入和结束进程等能力。 ​ 
+ Filesystem ​ 
+ 文件系统管理，提供文件读写、目录管理和文件信息查看等能力。 ​ 
+ Code Interpreter ​ 
+ 代码解释器管理，提供代码执行、上下文创建和状态保持能力。 ​ 
+ Template ​ 
+ 模板管理，提供模板查询、列表、更新、删除和标签管理能力。 ​ 
+ Volume ​ 
+ 存储卷管理，支持创建、连接、销毁、列表及信息查询。 ​ 
+ ​ 
+ 兼容 API 详情 ​ 
+ Sandbox ​ 
+ ​ SDK 方法 ​ 
+ 说明 ​ 
+ SDK 方法 ​ 
+ 说明 ​ 
+ Sandbox.create() ​ 
+ 创建沙箱实例。 ​ 
+ sandbox.connect() ​ 
+ 连接已有沙箱实例，已暂停则自动恢复。 ​ 
+ Sandbox.list() ​ 
+ 列出沙箱实例。 ​ 
+ sandbox.getInfo() ​ 
+ 获取沙箱实例详情。 ​ 
+ sandbox.kill() ​ 
+ 终止沙箱实例。 ​ 
+ sandbox.setTimeout() ​ 
+ 设置或刷新沙箱实例的存活时长。 ​ 
+ sandbox.isRunning() ​ 
+ 沙箱实例是否处于运行状态。 ​ 
+ sandbox.pause() ​ 
+ 暂停沙箱实例。 ​ 
+ Sandbox.connect(sandboxId) ​ 
+ 连接已有沙箱实例，已暂停则自动恢复。 ​ 
+ Sandbox.setTimeout(sandboxId, ms) ​ 
+ 通过沙箱实例 ID 刷新沙箱实例存活时长。 ​ 
+ sandbox.getHost(port) ​ 
+ 通过端口获取沙箱实例的对外访问地址。 ​ 
+ sandbox.downloadUrl(path) ​ 
+ 通过路径获取沙箱实例文件的预签名下载地址。 ​ 
+ sandbox.uploadUrl(path) ​ 
+ 通过路径获取沙箱实例文件的预签名上传地址。 ​ 
+ sandbox.getMetrics() ​ 
+ 获取沙箱实例 CPU、内存、磁盘的指标。 ​ 
+ ​ 
+ Commands ​ 
+ ​ SDK 方法 ​ 
+ 说明 ​ 
+ SDK 方法 ​ 
+ 说明 ​ 
+ sandbox.commands.run() ​ 
+ 执行命令。 ​ 
+ sandbox.commands.list() ​ 
+ 列出运行中进程。 ​ 
+ sandbox.commands.connect() ​ 
+ 连接到已有进程。 ​ 
+ sandbox.commands.sendStdin() ​ 
+ 发送输入，例如在终端输入文字。 ​ 
+ sandbox.commands.kill() ​ 
+ 终止进程。 ​ 
+ sandbox.pty.create() ​ 
+ 创建 PTY（Pseudo Terminal，伪终端）。 ​ 
+ sandbox.pty.connect() ​ 
+ 连接到已有 PTY 会话。 ​ 
+ sandbox.pty.sendInput() ​ 
+ 向 PTY 发送输入。 ​ 
+ sandbox.pty.resize() ​ 
+ 调整 PTY 窗口大小。 ​ 
+ sandbox.pty.kill() ​ 
+ 终止 PTY。 ​ 
+ sandbox.commands.closeStdin() ​ 
+ 关闭命令的输入通道。 ​ 
+ ​ 
+ Filesystem ​ 
+ ​ SDK 方法 ​ 
+ 说明 ​ 
+ SDK 方法 ​ 
+ 说明 ​ 
+ sandbox.files.read() ​ 
+ 读取文件。 ​ 
+ sandbox.files.write() ​ 
+ 写入文件。 ​ 
+ sandbox.files.list() ​ 
+ 列出目录内容。 ​ 
+ sandbox.files.exists() ​ 
+ 判断文件是否存在。 ​ 
+ sandbox.files.makeDir() ​ 
+ 创建目录。 ​ 
+ sandbox.files.remove() ​ 
+ 删除文件。 ​ 
+ sandbox.files.rename() ​ 
+ 重命名文件。 ​ 
+ sandbox.files.watchDir() ​ 
+ 监听沙箱实例内某个目录中文件的变化。 ​ 
+ sandbox.files.getInfo() ​ 
+ 获取文件信息。 ​ 
+ sandbox.files.writeFiles() ​ 
+ 批量写入多个文件。 ​ 
+ ​ 
+ Code Interpreter ​ 
+ ​ SDK 方法 ​ 
+ 说明 ​ 
+ SDK 方法 ​ 
+ 说明 ​ 
+ sandbox.runCode() ​ 
+ 运行代码。 ​ 
+ sandbox.createContext() ​ 
+ 创建执行上下文。 ​ 
+ ​ 
+ Template ​ 
+ ​ SDK 方法 ​ 
+ 说明 ​ 
+ SDK 方法 ​ 
+ 说明 ​ 
+ Template.assignTags() ​ 
+ 分配模板标签。 ​ 
+ Template.getTags() ​ 
+ 查询模板标签。 ​ 
+ Template.removeTags() ​ 
+ 删除模板标签。 ​ 
+ ​ 
+ Volume ​ 
+ ​ SDK 方法 ​ 
+ 说明 ​ 
+ SDK 方法 ​ 
+ 说明 ​ 
+ Volume.create() ​ 
+ 创建存储卷。 ​ 
+ Volume.connect() ​ 
+ 连接到已有存储卷。 ​ 
+ Volume.destroy() ​ 
+ 销毁存储卷。 ​ 
+ Volume.list() ​ 
+ 列出团队所有存储卷。 ​ 
+ Volume.getInfo() ​ 
+ 获取存储卷信息。 ​ 
+ ​ 
+ ​ 
+ 最近更新时间： 2026.11.09 17:44:24 
+ 这个页面对您有帮助吗？ 有用 
+ 有用 
+ 无用 
+ 无用 
+ 

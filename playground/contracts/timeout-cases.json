@@ -1,0 +1,321 @@
+{
+  "description": [
+    "Wire contract for server-side deadlines (configuration key apis.timeouts). Specification:",
+    "contracts/rate-limiting.md, section 'Deadlines'. The step format is the one documented in",
+    "the header of rest-cases.json.",
+    "",
+    "The scenarios need a call that takes a known time. That is what the configuration key",
+    "notes.callDelay is for: every unary RPC of note.v1.NoteService first waits that long (after",
+    "the caller is resolved, before anything else), and if its deadline passes or the caller",
+    "goes away while it waits it fails with DEADLINE_EXCEEDED or CANCELLED. The key is absent in",
+    "production. Services other than NoteService do not wait.",
+    "",
+    "The margins are wide on purpose (a deadline of 100 ms against a delay of at least 400 ms) so",
+    "that the outcome does not depend on scheduling.",
+    "",
+    "invalid_configs lists apis.timeouts values the server must refuse to start with."
+  ],
+  "scenarios": [
+    {
+      "name": "default_deadline_applies_to_unary_calls",
+      "config": {
+        "apis.timeouts": {
+          "default": "100ms"
+        },
+        "notes.callDelay": "600ms"
+      },
+      "steps": [
+        {
+          "http": "GET /v1/notes",
+          "expect": {
+            "status": 504,
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "error": {
+              "shape": "rest",
+              "code": "deadline_exceeded"
+            }
+          }
+        },
+        {
+          "http": "POST /note.v1.NoteService/ListNotes",
+          "body": {},
+          "expect": {
+            "status": 504,
+            "error": {
+              "shape": "connect",
+              "code": "deadline_exceeded"
+            }
+          }
+        },
+        {
+          "grpc": "/note.v1.NoteService/ListNotes",
+          "expect": {
+            "code": "deadline_exceeded"
+          }
+        },
+        {
+          "http": "POST /auth.v1.AuthService/GetUserInfo",
+          "body": {},
+          "expect": {
+            "status": 200
+          }
+        }
+      ]
+    },
+    {
+      "name": "rules_override_the_default",
+      "config": {
+        "apis.timeouts": {
+          "default": "100ms",
+          "rules": [
+            {
+              "match": "/note.v1.NoteService/*",
+              "timeout": "none"
+            },
+            {
+              "match": "/note.v1.NoteService/GetNote",
+              "timeout": "100ms"
+            },
+            {
+              "match": "/note.v1.NoteService/DeleteNote",
+              "timeout": "0"
+            }
+          ]
+        },
+        "notes.callDelay": "400ms"
+      },
+      "steps": [
+        {
+          "http": "GET /v1/notes",
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "GET /v1/notes/does-not-exist",
+          "expect": {
+            "status": 504,
+            "error": {
+              "shape": "rest",
+              "code": "deadline_exceeded"
+            }
+          }
+        },
+        {
+          "http": "DELETE /v1/notes/does-not-exist",
+          "expect": {
+            "status": 404
+          }
+        },
+        {
+          "grpc": "/note.v1.NoteService/GetNote",
+          "request": {
+            "id": "does-not-exist"
+          },
+          "expect": {
+            "code": "deadline_exceeded"
+          }
+        },
+        {
+          "grpc": "/note.v1.NoteService/ListNotes",
+          "expect": {
+            "code": "ok"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_rule_without_timeout_lifts_the_default",
+      "config": {
+        "apis.timeouts": {
+          "default": "100ms",
+          "rules": [
+            {
+              "match": "/note.v1.NoteService/ListNotes"
+            }
+          ]
+        },
+        "notes.callDelay": "400ms"
+      },
+      "steps": [
+        {
+          "http": "GET /v1/notes",
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "GET /v1/notes/does-not-exist",
+          "expect": {
+            "status": 504,
+            "error": {
+              "shape": "rest",
+              "code": "deadline_exceeded"
+            }
+          }
+        },
+        {
+          "grpc": "/note.v1.NoteService/ListNotes",
+          "expect": {
+            "code": "ok"
+          }
+        }
+      ]
+    },
+    {
+      "name": "the_earlier_of_client_and_server_deadline_applies",
+      "config": {
+        "apis.timeouts": {
+          "default": "5s"
+        },
+        "notes.callDelay": "600ms"
+      },
+      "steps": [
+        {
+          "http": "POST /note.v1.NoteService/ListNotes",
+          "body": {},
+          "headers": {
+            "Connect-Timeout-Ms": "100"
+          },
+          "expect": {
+            "status": 504,
+            "error": {
+              "shape": "connect",
+              "code": "deadline_exceeded"
+            }
+          }
+        },
+        {
+          "http": "POST /note.v1.NoteService/ListNotes",
+          "body": {},
+          "headers": {
+            "Connect-Timeout-Ms": "5000"
+          },
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "POST /note.v1.NoteService/ListNotes",
+          "body": {},
+          "expect": {
+            "status": 200
+          }
+        }
+      ]
+    },
+    {
+      "name": "streams_are_never_bounded",
+      "config": {
+        "apis.timeouts": {
+          "default": "100ms"
+        }
+      },
+      "steps": [
+        {
+          "stream": "open",
+          "name": "w",
+          "http": "GET /v1/notes:watch"
+        },
+        {
+          "stream": "expect",
+          "name": "w",
+          "lines": [
+            {
+              "result": {
+                "type": "EVENT_TYPE_SYNCED"
+              }
+            }
+          ]
+        },
+        {
+          "sleep_ms": 400
+        },
+        {
+          "http": "POST /v1/notes",
+          "body": {
+            "title": "after the deadline"
+          },
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "stream": "expect",
+          "name": "w",
+          "lines": [
+            {
+              "result": {
+                "type": "EVENT_TYPE_CREATED",
+                "note": {
+                  "title": "after the deadline"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "stream": "close",
+          "name": "w"
+        }
+      ]
+    },
+    {
+      "name": "no_configuration_no_deadline",
+      "config": {
+        "notes.callDelay": "400ms"
+      },
+      "steps": [
+        {
+          "http": "GET /v1/notes",
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "grpc": "/note.v1.NoteService/ListNotes",
+          "expect": {
+            "code": "ok"
+          }
+        }
+      ]
+    }
+  ],
+  "invalid_configs": [
+    {
+      "why": "default is not a duration",
+      "config": {
+        "default": "soon"
+      }
+    },
+    {
+      "why": "negative timeout",
+      "config": {
+        "default": "-1s"
+      }
+    },
+    {
+      "why": "a rule without match",
+      "config": {
+        "rules": [
+          {
+            "timeout": "1s"
+          }
+        ]
+      }
+    },
+    {
+      "why": "'*' that does not follow a '/'",
+      "config": {
+        "rules": [
+          {
+            "match": "/note.v1.NoteService*",
+            "timeout": "1s"
+          }
+        ]
+      }
+    }
+  ]
+}

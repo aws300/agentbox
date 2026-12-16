@@ -1,0 +1,31 @@
+{
+  "name": "agentbox-playground",
+  "version": "1.0.0",
+  "description": "agentbox playground frontend: chat with an agent that works through agentbox.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "serve": "vite preview",
+    "test": "vitest"
+  },
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@fontsource-variable/material-symbols-outlined": "5.3.12",
+    "@solidjs/router": "2.0.1",
+    "@solidjs/web": "2.0.5",
+    "solid-js": "2.0.5"
+  },
+  "devDependencies": {
+    "@solidjs/vite-plugin": "3.0.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "filesystem-routing": "0.5.0",
+    "lightningcss": "1.33.0",
+    "magic-string": "1.4.5",
+    "oxc-parser": "0.161.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "7.0.2",
+    "vite": "8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

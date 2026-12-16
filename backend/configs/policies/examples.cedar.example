@@ -1,0 +1,122 @@
+// Example policies. This file is not loaded: copy what you need into a file listed under
+// policy.files in agentbox.yaml. The vocabulary is described at the top of default.cedar.
+//
+// The examples assume an issuer whose mapping exposes two claims to policy:
+//
+//   attributes:
+//     dept: {claim: departments, type: string_set}   // a set of strings
+//     tier: {claim: plan, type: string}              // one string
+//
+// A claim that is absent from a token has no tag, and reading a missing tag is an error. Always
+// write principal.hasTag("x") && principal.getTag("x")... A permit whose condition errors does
+// not apply. A forbid whose condition errors denies the request (agentbox is stricter than
+// Cedar here, so that a mistake in a forbid cannot fail open).
+
+// --- Department-gated environments ---------------------------------------------------------
+
+// Members of department d_17 may use the "media" environment (a custom image with ffmpeg).
+@id("media-for-d17")
+permit (
+  principal,
+  action in [Action::"box:create", Action::"box:stop", Action::"box:exec", Action::"box:files"],
+  resource == Environment::"media"
+)
+when { principal.hasTag("dept") && principal.getTag("dept").contains("d_17") };
+
+// Either of two departments, and with a shell and exports as well.
+@id("build-for-engineering")
+permit (
+  principal,
+  action in
+    [Action::"box:create",
+     Action::"box:stop",
+     Action::"box:exec",
+     Action::"box:files",
+     Action::"box:shell",
+     Action::"box:export"],
+  resource == Environment::"build"
+)
+when
+{
+  principal.hasTag("dept") &&
+  principal.getTag("dept").containsAny(["d_eng", "d_sre"])
+};
+
+// A single-valued claim is compared with ==.
+@id("gpu-for-pro-tier")
+permit (principal, action, resource == Environment::"gpu")
+when { principal.hasTag("tier") && principal.getTag("tier") == "pro" };
+
+// Reaching a port inside a box (served from the sandbox domain) only for people, not for
+// agents acting for them.
+@id("ports-for-users")
+permit (principal, action == Action::"box:port", resource == Environment::"code")
+when { principal.kind == "user" };
+
+// --- Workload-only rules -------------------------------------------------------------------
+
+// An unattended workload (CI, a scheduled job) may use the "batch" environment and nothing
+// else has access to it.
+@id("batch-for-workloads")
+permit (
+  principal,
+  action in [Action::"box:create", Action::"box:stop", Action::"box:exec", Action::"box:files"],
+  resource == Environment::"batch"
+)
+when { principal.kind == "workload" };
+
+// Workloads never drive a browser: there is nobody to watch it.
+@id("no-browser-for-workloads")
+forbid (
+  principal,
+  action in
+    [Action::"browser:start",
+     Action::"browser:automate",
+     Action::"browser:view",
+     Action::"browser:control"],
+  resource
+)
+when { principal.kind == "workload" };
+
+// Tokens of one issuer only. The value is issuers[].name in agentbox.yaml.
+@id("staging-issuer-only")
+forbid (principal, action, resource == Environment::"staging")
+unless { principal.issuer == "staging" };
+
+// --- Browser -------------------------------------------------------------------------------
+
+// The direct AWS CDP address, for one trusted automation workload. default.cedar forbids it
+// for everyone (remove or narrow that forbid first: a forbid always wins), and the environment
+// must set allow_direct_cdp as well.
+// @id("direct-cdp-for-crawler")
+// permit (principal, action == Action::"browser:direct", resource == Environment::"browser")
+// when { principal.kind == "workload" && principal.hasTag("dept") &&
+//        principal.getTag("dept").contains("d_crawl") };
+
+// --- Toolsets (AgentCore Gateway) ----------------------------------------------------------
+
+// Everyone may call the "public" toolset.
+@id("public-toolset")
+permit (principal, action == Action::"toolset:call", resource == Toolset::"public");
+
+// The "finance" toolset for one department, and never for an unattended workload.
+@id("finance-toolset")
+permit (principal, action == Action::"toolset:call", resource == Toolset::"finance")
+when
+{
+  principal.kind != "workload" &&
+  principal.hasTag("dept") &&
+  principal.getTag("dept").contains("d_fin")
+};
+
+// --- Agents (AgentCore Harness) ------------------------------------------------------------
+
+// A person, or an agent acting for a person, may invoke the "researcher" agent.
+@id("researcher-agent")
+permit (principal, action == Action::"agent:invoke", resource == Agent::"researcher")
+when { principal.kind == "user" || principal.kind == "delegated" };
+
+// Any agent, for one department.
+@id("all-agents-for-d17")
+permit (principal, action == Action::"agent:invoke", resource is Agent)
+when { principal.hasTag("dept") && principal.getTag("dept").contains("d_17") };

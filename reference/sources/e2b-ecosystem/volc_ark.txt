@@ -1,0 +1,458 @@
+ 
+ 通过 E2B SDK 调用--火山方舟-火山引擎 
+ 文档中心
+ 登录 注册 
+ 火山方舟
+ 文档指南 Managed Agents 订阅 [Agent/Coding Plan] API参考 资源 AI 套件 
+ 火山方舟
+ 火山方舟
+ Managed Agents 
+ 请输入 
+ 快速上手
+ Managed Agents 概述 
+ 快速入门（代码） 
+ 快速入门（控制台） 
+ 将零代码应用迁移至 Managed Agents 
+ 定义 Agent
+ Agent 
+ Skills 
+ MCP 
+ Tools 
+ 工具权限策略 
+ 配置 Agent 环境
+ 配置云环境 
+ 云沙箱参考 
+ 自托管环境 
+ 自托管环境概述 
+ 配置并运行自托管环境 
+ 自托管环境安全说明 
+ 沙箱实例
+ 配置沙箱实例 
+ 通过 E2B SDK 调用 
+ 委派任务给 Agent
+ 启动 Session 
+ 管理 Session 
+ Session 事件流 
+ 会话分析 
+ 使用 Webhook 接收事件通知 
+ 使用 Vaults 认证 
+ 运行和管理后台工具任务 
+ 定时运行 Agent 
+ 使用分叉会话 
+ 管理 Agent 上下文
+ 上传与挂载文件 
+ 持久化记忆 
+ 使用 Dream 整理长期记忆 
+ 配置上下文压缩 
+ 高级能力
+ 编排 Multi Agent 
+ 多渠道接入与发布 
+ 使用平台托管配置发布到飞书 
+ 选择渠道接入与发布方式 
+ 使用 Channel SDK 集成飞书 
+ 使用平台托管接入豆包工作伙伴 
+ Goal 目标 
+ Plan 规划 
+ 实践教程
+ 构建连续对话的工单分诊助手 
+ 工单分诊 Agent 系统提示词版本管理 
+ 构建可持续迭代的 AI 研究交付工作台 
+ 构建从 CSV 到交互式报告的数据分析 Agent 
+ 使用 Vaults 让开发 Agent 以用户身份提交 GitHub PR 
+ 使用 Memory Store 构建有记忆的购物助手 
+ 用多智能体团队生成定制销售提案 
+ 使用 arkcli 构建集成 Vault 与 Memory 的投研 Agent 
+ Custom Tool 使用教程 
+ 使用 Viking 知识库检索构建知识问答 Agent 
+ 在豆包工作中使用 Managed Agents 
+ 使用 Seedance Managed Agent 生成图片和视频 
+ 使用知识视频 API 生成讲解视频 
+ 在 Managed Agents 上接入 lark-cli 飞书工具 
+ 参考与支持
+ 规格与限制 
+ 模型支持的参数列表 
+ 计费与用量 
+ 文档首页
+ 火山方舟 沙箱实例 通过 E2B SDK 调用 
+ 沙箱实例
+ 通过 E2B SDK 调用
+ 安装 火山引擎技能包 用你的 Agent 查文档、问用法
+ 通过 E2B SDK 调用
+ 复制全文 
+ 下载 pdf 
+ 我的收藏 
+ 文档反馈
+ 问问助手
+ 方舟独立沙箱兼容 E2B 协议。如果你已经在用 E2B SDK ，替换 API Key 和域名，多数代码只需改鉴权和域名部分。迁移前请阅读下方的行为差异和支持范围。 ​ 
+ 推荐版本 ​ 
+ 请使用 E2B SDK 2.51.0 或更高版本，Python 要求 3.11 及以上。以下示例使用 2.63.0 验证。 ​ 
+ ​ bash 
+ 复制 
+ pip install "e2b==2.63.0" ​ 
+ npm install e2b@2.63.0 ​ 
+ ​ 
+ 鉴权与接入 ​ 
+ 只需要配置两个环境变量。 E2B_DOMAIN 是方舟 E2B 兼容入口的域名， E2B_API_KEY 是从方舟控制台获取的 API Key。 ​ 
+ ​ bash 
+ 复制 
+ export E2B_API_KEY= "<方舟 API Key>" ​ 
+ export E2B_DOMAIN= "e2b.ark.cn-beijing.volces.com" ​ 
+ ​ 
+ 步骤 1：创建或连接实例 ​ 
+ template 参数接收方舟 Environment ID。可以是自定义环境（ env- 开头），也可以是预置环境（ env_preset_ 开头，可在控制台的 预置环境 页签查看）。 ​ 
+ Environment 的获取方式见下方 Template 。 ​ 
+ ​ Python
+ Node.js
+ ​ ​ python 
+ 复制 
+ from e2b import Sandbox ​ 
+ ​ 
+ # 创建新实例。timeout 单位为秒，表示空闲多久后按到期策略处理（默认销毁，与原生一致） ​ 
+ sandbox = Sandbox.create( ​ 
+ template= "env-xxxxxxxx" , ​ 
+ timeout= 3600 , # 空闲 1 小时后按到期策略处理 ​ 
+ ) ​ 
+ ​ 
+ print (sandbox.sandbox_id) ​ 
+ ​ 
+ # 连接已有实例（已暂停时自动恢复并开始计费；恢复为冷启动，原有进程不会自动续接） ​ 
+ sandbox = Sandbox.connect( "sbi-xxxxxxxx" ) ​ 
+ ​ 
+ ​ javascript 
+ 复制 
+ import { Sandbox } from 'e2b' ​ 
+ ​ 
+ // Node.js 的超时参数为 timeoutMs，单位为毫秒 ​ 
+ const sandbox = await Sandbox . create ( 'env-xxxxxxxx' , { timeoutMs : 3_600_000 }) ​ 
+ console . log (sandbox. sandboxId ) ​ 
+ ​ 
+ // 连接已有实例 ​ 
+ const existing = await Sandbox . connect ( 'sbi-xxxxxxxx' ) ​ 
+ ​ 
+ ​ 
+ timeout 的计时规则和到期策略见 行为差异 。 ​ 
+ 步骤 2：执行命令和读写文件 ​ 
+ 沙箱实例就绪后，通过 E2B SDK 在实例内执行命令、读写文件，就像操作本地环境一样。 ​ 
+ ​ Python
+ Node.js
+ ​ ​ python 
+ 复制 
+ # 执行命令，获取输出 ​ 
+ result = sandbox.commands.run( "python3 --version" ) ​ 
+ print (result.stdout) ​ 
+ ​ 
+ # 写入文件 ​ 
+ sandbox.files.write( "/workspace/hello.txt" , "hello from ark sandbox" ) ​ 
+ ​ 
+ # 读取文件内容 ​ 
+ content = sandbox.files.read( "/workspace/hello.txt" ) ​ 
+ print (content) ​ 
+ ​ 
+ ​ javascript 
+ 复制 
+ // 执行命令 ​ 
+ const result = await sandbox. commands . run ( 'python3 --version' ) ​ 
+ console . log (result. stdout ) ​ 
+ ​ 
+ // 写入文件 ​ 
+ await sandbox. files . write ( '/workspace/hello.txt' , 'hello from ark sandbox' ) ​ 
+ ​ 
+ // 读取文件 ​ 
+ const content = await sandbox. files . read ( '/workspace/hello.txt' ) ​ 
+ console . log (content) ​ 
+ ​ 
+ ​ 
+ 步骤 3：管理实例生命周期 ​ 
+ 创建实例后，你可以暂停、恢复、重设到期时间或删除实例。 ​ 
+ ​ Python
+ Node.js
+ ​ ​ python 
+ 复制 
+ sandbox_id = sandbox.sandbox_id ​ 
+ ​ 
+ # 重设到期时间（单位：秒） ​ 
+ sandbox.set_timeout( 600 ) ​ 
+ ​ 
+ # 暂停（只保留磁盘，不保留内存和进程） ​ 
+ sandbox.pause() ​ 
+ ​ 
+ # 重新连接（已暂停时自动恢复并开始计费；恢复为冷启动，原有进程不会自动续接） ​ 
+ sandbox = Sandbox.connect(sandbox_id) ​ 
+ ​ 
+ # 不再使用时释放 ​ 
+ sandbox.kill() ​ 
+ ​ 
+ ​ javascript 
+ 复制 
+ const sandboxId = sandbox. sandboxId ​ 
+ ​ 
+ // 重设到期时间（单位：毫秒） ​ 
+ await sandbox. setTimeout ( 600_000 ) ​ 
+ ​ 
+ // 暂停（只保留磁盘，不保留内存和进程） ​ 
+ await sandbox. pause () ​ 
+ ​ 
+ // 重新连接（已暂停时自动恢复并开始计费；恢复为冷启动，原有进程不会自动续接） ​ 
+ const resumed = await Sandbox . connect (sandboxId) ​ 
+ ​ 
+ // 释放 ​ 
+ await resumed. kill () ​ 
+ ​ 
+ ​ 
+ 兼容 API ​ 
+ 方舟 E2B 兼容入口仅支持以下能力，其他 E2B 能力调用会返回 501。常见的不支持能力见 暂不兼容 。 ​ 
+ Sandbox ​ 
+ ​ Python ​ 
+ Node.js ​ 
+ 功能 ​ 
+ Python ​ 
+ Node.js ​ 
+ 功能 ​ 
+ Sandbox.create() ​ 
+ Sandbox.create() ​ 
+ 创建实例，同步等待就绪 ​ 
+ Sandbox.connect(id) ​ 
+ Sandbox.connect(id) ​ 
+ 连接已有实例，已暂停时自动恢复并开始计费；恢复为冷启动 ​ 
+ Sandbox.list() ​ 
+ Sandbox.list() ​ 
+ 分页列出实例 ​ 
+ Sandbox.kill(id) ​ 
+ Sandbox.kill(id) ​ 
+ 终止并删除实例 ​ 
+ sandbox.get_info() ​ 
+ sandbox.getInfo() ​ 
+ 查询实例详情 ​ 
+ sandbox.set_timeout(s) ​ 
+ sandbox.setTimeout(ms) ​ 
+ 重设空闲超时。Python 单位秒，Node.js 单位毫秒 ​ 
+ sandbox.pause(mode) ​ 
+ sandbox.pause({mode}) ​ 
+ 暂停。无论是否传 mode ，都只保留磁盘；内存、进程和网络连接不会保留，恢复后需要重新启动 ​ 
+ sandbox.kill() ​ 
+ sandbox.kill() ​ 
+ 终止当前实例 ​ 
+ sandbox.get_host(port) ​ 
+ sandbox.getHost(port) ​ 
+ 获取应用端口访问地址。方舟仅支持 49983 端口；其他应用端口暂不支持（返回 404） ​ 
+ sandbox.get_metrics() ​ 
+ sandbox.getMetrics() ​ 
+ 查询单实例指标 ​ 
+ Sandbox.update_network(id, config) ​ 
+ Sandbox.updateNetwork(id, config) ​ 
+ 更新实例网络配置 ​ 
+ ​ 
+ 快照 ​ 
+ ​ Python ​ 
+ Node.js ​ 
+ 功能 ​ 
+ Python ​ 
+ Node.js ​ 
+ 功能 ​ 
+ Sandbox.create_snapshot(id) ​ 
+ Sandbox.createSnapshot(id) ​ 
+ 创建快照 ​ 
+ Sandbox.list_snapshots() ​ 
+ Sandbox.listSnapshots() ​ 
+ 快照列表 ​ 
+ Sandbox.delete_snapshot(id) ​ 
+ Sandbox.deleteSnapshot(id) ​ 
+ 删除快照 ​ 
+ ​ 
+ 快照默认保留 180 天，不复制外部 TOS 内容。从快照恢复实例，将快照 ID 作为 template 传入 Sandbox.create() ： ​ 
+ ​ python 
+ 复制 
+ sandbox = Sandbox.create(template= "sbs-xxxxxxxx" ) ​ 
+ ​ 
+ Commands ​ 
+ ​ Python ​ 
+ Node.js ​ 
+ 功能 ​ 
+ Python ​ 
+ Node.js ​ 
+ 功能 ​ 
+ sandbox.commands.run() ​ 
+ sandbox.commands.run() ​ 
+ 执行命令 ​ 
+ sandbox.commands.list() ​ 
+ sandbox.commands.list() ​ 
+ 进程列表 ​ 
+ sandbox.commands.kill(pid) ​ 
+ sandbox.commands.kill(pid) ​ 
+ 终止进程 ​ 
+ sandbox.commands.send_stdin() ​ 
+ sandbox.commands.sendStdin() ​ 
+ 向进程发输入 ​ 
+ sandbox.commands.connect(pid) ​ 
+ sandbox.commands.connect(pid) ​ 
+ 连接已有进程 ​ 
+ ​ 
+ Filesystem ​ 
+ ​ Python ​ 
+ Node.js ​ 
+ 功能 ​ 
+ Python ​ 
+ Node.js ​ 
+ 功能 ​ 
+ sandbox.files.list() ​ 
+ sandbox.files.list() ​ 
+ 列目录 ​ 
+ sandbox.files.exists() ​ 
+ sandbox.files.exists() ​ 
+ 文件是否存在 ​ 
+ sandbox.files.get_info() ​ 
+ sandbox.files.getInfo() ​ 
+ 文件元数据 ​ 
+ sandbox.files.read() ​ 
+ sandbox.files.read() ​ 
+ 读取文件 ​ 
+ sandbox.files.write() ​ 
+ sandbox.files.write() ​ 
+ 写入文件 ​ 
+ sandbox.files.remove() ​ 
+ sandbox.files.remove() ​ 
+ 删除文件 ​ 
+ sandbox.files.rename() ​ 
+ sandbox.files.rename() ​ 
+ 移动/重命名 ​ 
+ sandbox.files.make_dir() ​ 
+ sandbox.files.makeDir() ​ 
+ 创建目录 ​ 
+ sandbox.files.watch_dir() ​ 
+ sandbox.files.watchDir() ​ 
+ 监听目录变化 ​ 
+ ​ 
+ Git ​ 
+ 支持 sandbox.git 的全部方法（要求沙箱镜像内已安装 git）： ​ 
+ ​ Python ​ 
+ Node.js ​ 
+ 功能 ​ 
+ Python ​ 
+ Node.js ​ 
+ 功能 ​ 
+ sandbox.git.clone() ​ 
+ sandbox.git.clone() ​ 
+ 克隆仓库 ​ 
+ sandbox.git.status() ​ 
+ sandbox.git.status() ​ 
+ 仓库状态 ​ 
+ sandbox.git.add() ​ 
+ sandbox.git.add() ​ 
+ 暂存文件 ​ 
+ sandbox.git.commit() ​ 
+ sandbox.git.commit() ​ 
+ 提交变更 ​ 
+ ​ 
+ Template ​ 
+ template 参数接收 Environment ID 或快照 ID： ​ 
+ Environment ID ：自定义环境（ env- 开头）或预置环境（ env_preset_ 开头）。仅 type 为 cloud 的 Environment 可用于创建沙箱实例。 ​ 
+ 快照 ID （ sbs- 开头）：通过快照列表获取，从快照恢复出一个新实例。 ​ 
+ 暂不兼容 ​ 
+ 以下 E2B 能力暂不支持，调用会返回 501： ​ 
+ Code Interpreter（ e2b-code-interpreter 包）：请改用 sandbox.commands.run("python3 ...") 执行代码。 ​ 
+ PTY 交互式终端：可使用 MA API 的 获取沙箱终端 接口。 ​ 
+ Template Build SDK：模板构建 ​ 
+ Desktop SDK：桌面控制 ​ 
+ Volume 持久化存储卷 ​ 
+ Fork 沙箱分叉 ​ 
+ Secret / Webhook ​ 
+ MCP（ mcp= 参数、 get_mcp_url ） ​ 
+ volume_mounts= 、 iam= 、 secure= 参数 ​ 
+ 命名快照（ createSnapshot(name=...) ）与严格暂停（ strict=true ） ​ 
+ 说明 ​ 
+ 内存暂停与热恢复不在支持范围内。传 autoPauseMemory=true 、 memory=true 或 mode="full" 时不会保留内存和进程，统一按文件系统暂停、文件系统快照或冷启动恢复执行。 ​ 
+ 与原生 E2B 的行为差异 ​ 
+ ​ 项目 ​ 
+ 原生 E2B ​ 
+ 方舟独立沙箱 ​ 
+ 项目 ​ 
+ 原生 E2B ​ 
+ 方舟独立沙箱 ​ 
+ 超时范围 ​ 
+ — ​ 
+ 60～604800 秒（7 天）；暂停态恢复省略时默认 300 秒 ​ 
+ 超时计时规则 ​ 
+ 从现在开始计算的存活时长 ​ 
+ 业务空闲阈值（ ttl_seconds ），即无活跃会话后开始计时 ​ 
+ 超时到期行为 ​ 
+ 销毁 ​ 
+ 默认销毁（与原生一致），可通过 lifecycle={"on_timeout": "pause"} 配置为暂停 ​ 
+ 暂停与恢复 ​ 
+ 支持内存暂停和热恢复 ​ 
+ 只保留磁盘，恢复为冷启动；不保留内存、进程和网络连接 ​ 
+ 暂停态查询 ​ 
+ 返回暂停方式 ​ 
+ 暂停态 GET /sandboxes/{id} 返回 pauseMode="filesystem" ，表示只保留磁盘 ​ 
+ 快照 ​ 
+ 支持内存快照和文件系统快照 ​ 
+ 统一创建文件系统快照 ​ 
+ 实例 ID ​ 
+ — ​ 
+ 仅支持独立沙箱实例 ID（ sbi- 开头），不支持 Session ID（返回 404） ​ 
+ 默认工作目录 ​ 
+ /home/user ​ 
+ /root （ /workspace 同样存在且可写） ​ 
+ ​ 
+ 创建时传 lifecycle 配置超时到期策略： ​ 
+ ​ python 
+ 复制 
+ sandbox = Sandbox.create( ​ 
+ template= "env-xxxxxxxx" , ​ 
+ timeout= 300 , ​ 
+ lifecycle={ "on_timeout" : "pause" }, # 超时后暂停，只保留磁盘 ​ 
+ ) ​ 
+ ​ 
+ 不传 timeout 时默认 300 秒。手动暂停时，省略 mode 或传 mode="full" 均按 filesystem 执行，只保留磁盘。 ​ 
+ 常见问题 ​ 
+ 常见错误码 ​ 
+ E2B 兼容入口的 HTTP 错误码及处理方法： ​ 
+ ​ 状态码 ​ 
+ 常见原因 ​ 
+ 解决方法 ​ 
+ 状态码 ​ 
+ 常见原因 ​ 
+ 解决方法 ​ 
+ 400 ​ 
+ 参数非法或使用了暂不支持的参数，例如 memory 或 autoPauseMemory 不是布尔值、 autoResume.enabled=true 、 mcp 、 iam 、 volumeMounts 、 timeout 超出 60～604800 秒、 templateID 不是 env_preset_* 、 env-* 或 sbs-* ​ 
+ 检查请求参数是否在 兼容 API 范围内；暂停、恢复和快照无需显式传 mode 或 on_resume ​ 
+ 401 ​ 
+ API Key 缺失、无效或凭据冲突 ​ 
+ 确认 E2B_API_KEY 是在方舟控制台创建的有效 API Key ​ 
+ 403 ​ 
+ 当前账号或 API Key 无对应项目或资源的访问权限，或使用了暂不支持的 JWT 凭据 ​ 
+ 确认改用方舟 API Key，并检查账号或 IAM 对目标项目的访问权限 ​ 
+ 404 ​ 
+ 实例不存在、已销毁、不属于当前项目，传入的不是独立沙箱实例（如 Session ID），或访问了未放行的接口路径或应用端口（非 49983） ​ 
+ 检查 sandboxId 是否正确、实例是否已被删除，并确认接口在兼容清单内；自定义应用端口暂未开放 ​ 
+ 409 ​ 
+ 实例当前状态不允许该操作，例如对已暂停或已过期实例调用数据面、续期、改超时或网络、重复暂停；也可能是幂等键参数不一致或并发操作冲突 ​ 
+ 已暂停实例先调用 connect 恢复；使用相同 Idempotency-Key 时确保参数一致，等待上一次操作完成后重试 ​ 
+ 429 ​ 
+ 并发或配额超限 ​ 
+ 降低请求频率，或联系方舟技术支持调整配额 ​ 
+ 501 ​ 
+ 调用了暂不支持的能力，例如模板管理或构建、沙箱事件查询、IP/CIDR 出网规则、 cpuCount 覆盖、 strict=true 暂停、命名快照，或从快照创建时覆盖环境变量、运行时或规格 ​ 
+ 改用 兼容 API 中列出的能力，暂不支持的能力见 暂不兼容 ​ 
+ 504 ​ 
+ 创建、恢复、暂停或删除时等待最终状态超时 ​ 
+ 稍后重试，或检查对应 Environment 的初始化配置与网络是否正常 ​ 
+ ​ 
+ 方法不存在 ​ 
+ 请使用 兼容 API 中列出的方法。调用未列出的方法（如 Sandbox.fork() 、 sandbox.pty.create() ）会报错。 ​ 
+ 如何从快照恢复实例 ​ 
+ 将快照 ID 作为 template 传入 Sandbox.create() ： ​ 
+ ​ python 
+ 复制 
+ sandbox = Sandbox.create(template= "sbs-xxxxxxxx" ) ​ 
+ ​ 
+ 恢复会创建新实例，不会修改原快照或原实例。 ​ 
+ 进一步了解 ​ 
+ 配置沙箱实例 ：用 MA API 创建和管理实例，见 配置沙箱实例 。 ​ 
+ 配置 Environment ：见 配置云环境 。 ​ 
+ ​ 
+ 最近更新时间： 2026.12.15 17:13:28 
+ 这个页面对您有帮助吗？ 有用 
+ 有用 
+ 无用 
+ 无用 
+ 

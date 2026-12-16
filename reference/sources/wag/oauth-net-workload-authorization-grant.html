@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workload Authorization Grant - OAuth 2.0</title>
+  <link href="/stylesheets/base.css?1795496495" rel="stylesheet" type="text/css" />
+  <link href="/stylesheets/style.css?1796298486" rel="stylesheet" type="text/css" />
+  <link href="/stylesheets/print.css?1795496495" rel="stylesheet" type="text/css" media="print" />
+  <link rel="webmention" href="https://webmention.io/oauth/webmention" />
+  <script>
+    (function() {
+      var saved = localStorage.getItem('theme');
+      var prefDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = saved || (prefDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+</head>
+<body>
+
+<div id="ea">
+  <div class="ea-placement"><div class="ea-content"></div></div>
+</div>
+
+<script src="https://cdn.usefathom.com/script.js" site="KKZQTOOD" defer></script>
+<script>
+var trackOutboundClick = function(url, code) {
+  if(window.fathom) window.fathom.trackGoal(code, 0);
+}
+</script>
+
+<div class="site-topbar">
+  <a href="/" class="topbar-brand">
+    <img src="/images/oauth-logo-square.png" width="30" alt="OAuth">
+    oauth.net
+  </a>
+  <div class="topbar-actions">
+    <button class="theme-toggle" id="theme-toggle" aria-label="Toggle dark/light theme" title="Toggle theme">
+      <svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="5"></circle>
+        <line x1="12" y1="1" x2="12" y2="3"></line>
+        <line x1="12" y1="21" x2="12" y2="23"></line>
+        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+        <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+        <line x1="1" y1="12" x2="3" y2="12"></line>
+        <line x1="21" y1="12" x2="23" y2="12"></line>
+        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+        <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+      </svg>
+      <svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+      </svg>
+    </button>
+    <button class="sidebar-toggle" id="sidebar-toggle" aria-label="Toggle navigation" aria-expanded="false">
+      <span></span><span></span><span></span>
+    </button>
+  </div>
+</div>
+
+<div class="alert alert-success" role="alert" style="border-radius: 0;" id="site-banner">
+  <div class="container" style="margin: 0 auto; padding: 0 15px;">
+    Featured Video Course: <span ><a href="https://www.udemy.com/course/oauth-2-simplified/?referralCode=B04F59AED67B8DA74FA7" onclick="fathom.trackEvent('XOPGAGDA', 0);" class="featured-banner">The Nuts & Bolts of OAuth 2.0</a></span>  </div>
+</div>
+
+<div class="site-layout">
+  <aside class="site-sidebar" id="site-sidebar">
+    <nav class="site-sidebar-nav" aria-label="Site navigation">
+
+  <a href="/" class="sidebar-link">Home</a>
+  <a href="/getting-started/" class="sidebar-link">Getting Started</a>
+
+  <span class="sidebar-divider">OAuth 2.0</span>
+
+  <a href="/2/" class="sidebar-link">OAuth 2.0 Overview</a>
+
+  <details>
+    <summary class="sidebar-summary">Core Concepts</summary>
+    <ul class="sidebar-sub">
+      <li><a href="/2/access-tokens/" class="sidebar-sublink">Access Tokens</a></li>
+      <li><a href="/2/refresh-tokens/" class="sidebar-sublink">Refresh Tokens</a></li>
+      <li><a href="/2/scope/" class="sidebar-sublink">Scope</a></li>
+      <li><a href="/2/client-types/" class="sidebar-sublink">Client Types</a></li>
+      <li><a href="/2/client-authentication/" class="sidebar-sublink">Client Authentication</a></li>
+      <li><a href="/2/bearer-tokens/" class="sidebar-sublink">Bearer Tokens</a></li>
+    </ul>
+  </details>
+
+  <details>
+    <summary class="sidebar-summary">Grant Types</summary>
+    <ul class="sidebar-sub">
+      <li><a href="/2/grant-types/" class="sidebar-sublink">Overview</a></li>
+      <li><a href="/2/grant-types/authorization-code/" class="sidebar-sublink">Authorization Code</a></li>
+      <li><a href="/2/pkce/" class="sidebar-sublink">PKCE</a></li>
+      <li><a href="/2/grant-types/client-credentials/" class="sidebar-sublink">Client Credentials</a></li>
+      <li><a href="/2/grant-types/device-code/" class="sidebar-sublink">Device Code</a></li>
+      <li><a href="/2/grant-types/refresh-token/" class="sidebar-sublink">Refresh Token</a></li>
+      <li><a href="/2/grant-types/implicit/" class="sidebar-sublink"><span class="sidebar-deprecated">Legacy</span>Implicit</a></li>
+      <li><a href="/2/grant-types/password/" class="sidebar-sublink"><span class="sidebar-deprecated">Legacy</span>Password</a></li>
+    </ul>
+  </details>
+
+  <details>
+    <summary class="sidebar-summary">Tokens &amp; Keys</summary>
+    <ul class="sidebar-sub">
+      <li><a href="/2/jwt-access-tokens/" class="sidebar-sublink">JWT Access Tokens</a></li>
+      <li><a href="/2/token-introspection/" class="sidebar-sublink">Token Introspection</a></li>
+      <li><a href="/2/token-revocation/" class="sidebar-sublink">Token Revocation</a></li>
+      <li><a href="/2/token-exchange/" class="sidebar-sublink">Token Exchange</a></li>
+      <li><a href="/2/jwt/" class="sidebar-sublink">JSON Web Token</a></li>
+    </ul>
+  </details>
+
+  <details>
+    <summary class="sidebar-summary">Security</summary>
+    <ul class="sidebar-sub">
+      <li><a href="/2/oauth-best-practice/" class="sidebar-sublink">Security BCP</a></li>
+      <li><a href="/2/security-considerations/" class="sidebar-sublink">Threat Model</a></li>
+      <li><a href="/2/cross-device-security/" class="sidebar-sublink">Cross-Device Flows BCP</a></li>
+      <li><a href="/2/dpop/" class="sidebar-sublink">DPoP</a></li>
+      <li><a href="/2/mtls/" class="sidebar-sublink">Mutual TLS</a></li>
+      <li><a href="/2/pushed-authorization-requests/" class="sidebar-sublink">PAR</a></li>
+    </ul>
+  </details>
+
+  <details>
+    <summary class="sidebar-summary">App Types</summary>
+    <ul class="sidebar-sub">
+      <li><a href="/2/browser-based-apps/" class="sidebar-sublink">Browser-Based Apps</a></li>
+      <li><a href="/2/native-apps/" class="sidebar-sublink">Native Apps</a></li>
+    </ul>
+  </details>
+
+  <details>
+    <summary class="sidebar-summary">Discovery</summary>
+    <ul class="sidebar-sub">
+      <li><a href="/2/authorization-server-metadata/" class="sidebar-sublink">Server Metadata</a></li>
+      <li><a href="/2/protected-resource-metadata/" class="sidebar-sublink">Resource Metadata</a></li>
+      <li><a href="/2/dynamic-client-registration/" class="sidebar-sublink">Dynamic Client Registration</a></li>
+      <li><a href="/2/dynamic-client-management/" class="sidebar-sublink">Registration Management</a></li>
+      <li><a href="/2/client-id-metadata-document/" class="sidebar-sublink">Client ID Metadata</a></li>
+    </ul>
+  </details>
+
+  <details open>
+    <summary class="sidebar-summary">OAuth for AI</summary>
+    <ul class="sidebar-sub">
+      <li><a href="/2/client-id-metadata-document/" class="sidebar-sublink">Client ID Metadata</a></li>
+      <li><a href="/2/protected-resource-metadata/" class="sidebar-sublink">Resource Metadata</a></li>
+      <li><a href="/cross-app-access/" class="sidebar-sublink">Cross-App Access</a></li>
+      <li><a href="/workload-authorization-grant/" class="sidebar-sublink active">Workload Authorization Grant</a></li>
+    </ul>
+  </details>
+
+  <a href="/2.1/" class="sidebar-link">OAuth 2.1</a>
+
+  <span class="sidebar-divider">Reference</span>
+
+  <a href="/specs/" class="sidebar-link">All Specs</a>
+  <a href="/code/" class="sidebar-link">Code &amp; Libraries</a>
+  <a href="/security/" class="sidebar-link">Security</a>
+
+  <span class="sidebar-divider">Learn</span>
+
+  <a href="/articles/" class="sidebar-link">Articles</a>
+  <a href="/videos/" class="sidebar-link">Videos</a>
+  <a href="/books/" class="sidebar-link">Books</a>
+  <a href="/games/" class="sidebar-link">Games</a>
+  <a href="https://events.oauth.net/" class="sidebar-link">Events</a>
+
+  <span class="sidebar-divider">About</span>
+
+  <a href="/faq/" class="sidebar-link">FAQ</a>
+  <a href="/consulting/" class="sidebar-link">Consulting</a>
+  <a href="/about/credits/" class="sidebar-link">Credits</a>
+  <a href="/about/community/" class="sidebar-link">Community</a>
+  
+</nav>
+  </aside>
+  <div class="site-overlay" id="site-overlay"></div>
+  <main class="site-main">
+<div class="container">
+  <div>
+
+    <h2>Workload Authorization Grant</h2>
+
+    <p><a href="https://datatracker.ietf.org/doc/draft-carleton-workload-authz-grant/" class="rfc">datatracker.ietf.org/doc/draft-carleton-workload-authz-grant</a></p>
+
+    <p>The Workload Authorization Grant (WAG) is a profile of the <a href="https://datatracker.ietf.org/doc/html/rfc7523">JWT Authorization Grant</a> that lets a workload, such as an AI agent, hosted on a platform get access tokens from a third party's authorization server. The platform signs a short-lived JWT naming one agent, and the agent presents it at the token endpoint of an authorization server that has been configured once to trust that platform. Each agent gets its own identity and audit trail, without an administrator registering each agent as an OAuth client and without agents sharing credentials.</p>
+    <p>WAG defines no new grant type or token format, instead building on RFC 7523. It covers workloads acting on their own behalf. WAG is an individual draft and an early exploration, not yet an OAuth Working Group item.</p>
+
+    <img src="wag-flow-diagram.svg" style="width: 100%" alt="Workload Authorization Grant flow: the Platform is registered once at the Authorization Server, the Platform issues a WAG to the Agent, the Agent exchanges it for an access token, and calls the Resource Server">
+
+    <h3>Terminology</h3>
+
+    <dl class="terminology">
+      <dt>Workload Authorization Grant <span class="term-abbr">(WAG)</span></dt>
+      <dd>The name of both the specification and the JWT it defines. The WAG is signed by the Platform, names one Agent in its <code>sub</code> claim, and is audienced to the Authorization Server's issuer identifier. It can include a <code>scope</code> claim, but the Authorization Server decides what access to grant.</dd>
+
+      <dt>Platform</dt>
+      <dd>The system that creates and hosts Agents and signs WAGs about them. The Platform is the issuer of the WAG. A multi-tenant provider is treated as a separate Platform for each customer, ideally with its own issuer identifier.</dd>
+
+      <dt>Agent</dt>
+      <dd>A workload running on the Platform, such as an AI agent, that presents a WAG to obtain access tokens. Its Agent Identifier, the <code>sub</code> of the WAG, is opaque, stable, and unique within the Platform.</dd>
+
+      <dt>Platform Registration</dt>
+      <dd>The one-time configuration at the Authorization Server that establishes trust in a Platform: its issuer identifier, its signing keys (a JWK Set, a JWK Set URL, or the <code>jwks_uri</code> from its metadata), an optional claim that identifies a tenant, and the local policy that maps the Platform's claims to permissions. It is not an OAuth client registration and issues no client ID.</dd>
+
+      <dt>Authorization Server</dt>
+      <dd>The OAuth authorization server that protects the Resource Server. It matches each WAG to exactly one Platform Registration, verifies it with that Platform's keys, applies its own policy, and issues an access token. It does not issue refresh tokens for this grant.</dd>
+
+      <dt>Resource Server</dt>
+      <dd>The API the Agent wants to call. It accepts access tokens issued by the Authorization Server.</dd>
+
+      <dt>JWT Authorization Grant <span class="term-abbr">(RFC 7523)</span></dt>
+      <dd>An OAuth mechanism for using a signed JWT as an authorization grant at a token endpoint. The Agent sends the WAG with <code>grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer</code> in the <code>assertion</code> parameter, and should name the Resource Server with the <code>resource</code> parameter (<a href="https://datatracker.ietf.org/doc/html/rfc8707">RFC 8707</a>). No client authentication is required.</dd>
+
+      <dt>Just-in-Time Agents</dt>
+      <dd>The Authorization Server accepts Agent Identifiers it has never seen before, as long as the WAG comes from a trusted Platform. New Agents need no action at the Authorization Server, so an Authorization Server can limit how many new Agents it accepts per Platform.</dd>
+    </dl>
+
+    <br><br>
+
+    <h3>Implementations</h3>
+
+    <div class="grid">
+      <div class="column">
+        <b>Testing Tools</b>
+        <ul>
+          <li><a href="https://identity-provider.net/">identity-provider.net</a> - A sample Identity Provider that issues WAGs</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>Related Specs</h3>
+    <ul>
+      <li><a href="https://datatracker.ietf.org/doc/html/rfc7523">JWT Profile for OAuth 2.0 Client Authentication and Authorization Grants</a> - the grant that the Workload Authorization Grant profiles</li>
+      <li><a href="https://datatracker.ietf.org/doc/html/rfc7521">Assertion Framework for OAuth 2.0 Client Authentication and Authorization Grants</a> - the framework RFC 7523 builds on</li>
+      <li><a href="https://datatracker.ietf.org/doc/draft-ietf-oauth-rfc7523bis/">Updates to OAuth 2.0 JSON Web Token (JWT) Client Authentication and Assertion-Based Authorization Grants</a> - updates the audience rules for JWT assertions</li>
+      <li><a href="/cross-app-access/">Cross-App Access (XAA)</a> - the Identity Assertion JWT Authorization Grant, which WAG borrows its <code>aud</code>, <code>scope</code>, and <code>tenant</code> claims from</li>
+      <li><a href="https://datatracker.ietf.org/doc/html/rfc8707">Resource Indicators for OAuth 2.0 (RFC 8707)</a> - used to name the Resource Server in the token request</li>
+      <li><a href="https://github.com/pcarleton/draft-carleton-workload-authz-grant">Workload Authorization Grant on GitHub</a> - the draft's source and issue tracker</li>
+    </ul>
+
+    <h3>Discussion</h3>
+    <ul>
+      <li><a href="https://mailarchive.ietf.org/arch/browse/oauth/?q=draft-carleton-workload-authz-grant">OAuth Working Group mailing list</a> - announcement and discussion of the draft</li>
+    </ul>
+
+  </div>
+</div>
+
+
+  </main>
+</div><!-- end site-layout -->
+
+<footer>
+
+    <div class="contribution-prompt">
+    Found an error or want to add something?
+    <a href="https://github.com/aaronpk/oauth.net/blob/main/public/workload-authorization-grant/index.php">Edit this page on GitHub &rarr;</a>
+    <span class="divider">·</span>
+    <a href="https://shop.oauth.net/">Merch</a>
+  </div>
+
+  <div class="container">
+      </div>
+
+</footer>
+
+<script>
+// Theme toggle
+(function() {
+  var toggleBtn = document.getElementById('theme-toggle');
+  if (!toggleBtn) return;
+
+  function getTheme() {
+    return document.documentElement.getAttribute('data-theme') || 'light';
+  }
+
+  function updateToggleState(theme) {
+    var isDark = theme === 'dark';
+    toggleBtn.setAttribute('aria-label', isDark ? 'Switch to light theme' : 'Switch to dark theme');
+    toggleBtn.setAttribute('title', isDark ? 'Switch to light theme' : 'Switch to dark theme');
+  }
+
+  updateToggleState(getTheme());
+
+  toggleBtn.addEventListener('click', function() {
+    var current = getTheme();
+    var next = current === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try {
+      localStorage.setItem('theme', next);
+    } catch(e) {}
+    updateToggleState(next);
+  });
+
+  if (window.matchMedia) {
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function(e) {
+      if (!localStorage.getItem('theme')) {
+        var newTheme = e.matches ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', newTheme);
+        updateToggleState(newTheme);
+      }
+    });
+  }
+})();
+
+// Sidebar toggle for mobile
+(function() {
+  var toggle = document.getElementById('sidebar-toggle');
+  var sidebar = document.getElementById('site-sidebar');
+  var overlay = document.getElementById('site-overlay');
+  if (!toggle) return;
+  function open() {
+    sidebar.classList.add('is-open');
+    overlay.classList.add('is-open');
+    toggle.setAttribute('aria-expanded', 'true');
+  }
+  function close() {
+    sidebar.classList.remove('is-open');
+    overlay.classList.remove('is-open');
+    toggle.setAttribute('aria-expanded', 'false');
+  }
+  toggle.addEventListener('click', function() {
+    sidebar.classList.contains('is-open') ? close() : open();
+  });
+  overlay.addEventListener('click', close);
+})();
+
+function ea(response) {
+  if(response.html) document.getElementById('ea').innerHTML = response.html;
+}
+document.addEventListener('DOMContentLoaded', function() {
+  if(window.fathom) {
+    var banner = document.querySelector('.featured-banner');
+    if(banner && banner.dataset.viewCode) window.fathom.trackGoal(banner.dataset.viewCode, 0);
+  }
+});
+</script>
+<script async src="/thanks.php"></script>
+
+</body>
+</html>

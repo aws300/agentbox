@@ -1,0 +1,24 @@
+# Smallest working deployment: one replica, no Redis, no sandbox domain, no viewer.
+# Replace every <...> with the values of your account (deploy/cloudformation outputs).
+agentbox:
+  host: agentbox.example.com
+  irsaRoleArn: arn:aws:iam::111122223333:role/agentbox-pod
+  config:
+    issuers:
+      - name: corp
+        issuer: https://auth.example.com
+        discovery: https://auth.example.com/.well-known/openid-configuration
+        audience: https://agentbox.example.com
+        algorithms: [RS256]
+        # What tells an access token from the issuer's other tokens (ID tokens, ...).
+        access_token: {typ: [at+jwt]}
+        partition: [project_id]
+        owner: {subject: sub}
+        principal_kinds:
+          user: {absent: [act]}
+    relay:
+      kms_key_id: arn:aws:kms:us-west-2:111122223333:key/00000000-0000-0000-0000-000000000000
+    aws:
+      region: us-west-2
+      data_plane_role_arn: arn:aws:iam::111122223333:role/agentbox-data-plane
+      maintenance_role_arn: arn:aws:iam::111122223333:role/agentbox-maintenance

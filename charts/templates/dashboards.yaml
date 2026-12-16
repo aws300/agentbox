@@ -1,0 +1,22 @@
+{{- $d := .Values.agentbox.observability.dashboards }}
+{{- if $d.enabled }}
+# Picked up by the Grafana dashboard sidecar (kube-prometheus-stack: label grafana_dashboard=1).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agentbox.fullname" . }}-dashboards
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+    {{- with $d.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with $d.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+data:
+  {{- range $path, $_ := .Files.Glob "dashboards/*.json" }}
+  {{ base $path }}: |-
+    {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}
+{{- end }}

@@ -1,0 +1,105 @@
+ BYOC (Bring Your Own Cloud) | E2B — The AI Agent Cloud 
+ Skip to main content 
+ Enterprise 
+ Resources 
+ Company 
+ Pricing 
+ Docs 
+ 15.3K Sign up Sign in Console Book a Demo 
+ Bring your own cloud Run agents where your data lives 
+ BYOC runs E2B sandboxes inside your own AWS, GCP, or Azure account. Sandbox traffic, snapshots, and logs stay in your VPC, E2B operates the cluster, and your code doesn't change. 
+ Talk to an engineer Read the BYOC docs 
+ E2B control plane Your VPC 
+ Security review Your data stays 
+ in your cloud. 
+ The first thing your security team will ask is where the data goes. With BYOC, it goes straight from your app to your VPC and never touches E2B Cloud.
+ Data residency, encryption keys, and audit logging stay under the controls you already run. E2B's SOC 2 Type II report covers the E2B software and control plane; the compliance posture of your cloud account stays yours.
+ Your VPC · AWS · GCP · Azure Sandboxes traffic · snapshots · logs 
+ Templates build sources 
+ Storage your encryption your retention your access controls 
+ Everything your agents touch
+ Sandbox traffic, template build sources, snapshots, logs, and storage stay in your account, under your encryption, retention, and access policies.
+ Your VPC 
+ Control-plane calls Cluster CPU · memory 
+ E2B Cloud control plane 
+ All E2B sees
+ Control-plane calls in, over TLS. Cluster CPU and memory metrics out. Nothing from inside your sandboxes.
+ See the architecture 
+ Compliance Your cloud, 
+ your rules. 
+ BYOC runs in an account inside your own cloud organization, so the guardrails you already enforce apply from day one. Your compliance team audits it with the same policies and logs it uses for every other account.
+ E2B operates the cluster through a role you grant, scoped to that one account. Every change it makes lands in your own audit logs, and that access is yours to review or revoke.
+ Guardrails Your organization policies apply, such as AWS SCPs, GCP organization policies, or Azure Policy 
+ E2B access Scoped to one dedicated account through an IAM role, service account, or Entra ID application you grant 
+ Audit trail E2B's changes recorded in CloudTrail, Cloud Audit Logs, or the Azure Activity Log 
+ Encryption and retention Your policies on storage, snapshots, and logs 
+ Data residency The region you choose at onboarding 
+ Operations No platform team 
+ required. 
+ You get the isolation of running in your own cloud without owning the cluster. E2B provisions it, monitors it, and operates it.
+ Moving from E2B Cloud doesn't mean a rewrite. The SDK, CLI, and API are the same, and sandboxes behave the same, pause and resume included.
+ You run Your app and your agents 
+ E2B runs The cluster: setup, monitoring, and operations 
+ Where it runs Your AWS account, GCP project, or Azure subscription, in your VPC 
+ Support SLA and support terms set in your Enterprise agreement 
+ Plan Enterprise 
+ Network and scale Private when you need it, 
+ elastic when you grow. 
+ Make sandboxes reachable only from your own network. The load balancer in front of them can be internal, reached through VPC peering, or through Private Link on Azure.
+ When agent traffic spikes, the cluster grows with it. Orchestrator nodes scale horizontally, and on AWS and GCP they autoscale between limits you set with E2B.
+ Private access Internal load balancer with VPC peering, or Private Link on Azure 
+ Autoscaling Between a minimum and maximum you choose on AWS and GCP. Fixed node count on Azure, changed on request 
+ Control-plane link Encrypted with TLS. With VPC peering to E2B Cloud, the load balancer needs no public IP 
+ Getting started Bring an account. 
+ We handle the rest. 
+ You bring a dedicated cloud account and choose a region. E2B provisions the cluster with Terraform and machine images, then adds a project to your E2B account that your SDK and CLI use like any other.
+ AWS
+ A dedicated account and an IAM role E2B uses to manage its resources. Quotas may need raising.
+ Google Cloud
+ A dedicated project with billing enabled. You apply one Terraform module that creates the deployment service account.
+ Azure
+ A dedicated subscription. You apply one Terraform module that grants E2B scoped access. No credentials change hands.
+ FAQs Common questions, 
+ answered. 
+ Does any of my data leave my cloud? 
+ No. Sandbox traffic, template build sources, snapshots, and runtime logs stay in your VPC. Only control-plane API traffic over TLS and cluster metrics, such as CPU and memory usage, reach E2B.
+ Is BYOC the same as self-hosting E2B? 
+ Do I need to change my code? 
+ Who operates the cluster? 
+ Which clouds does BYOC support? 
+ Can sandboxes be reachable only from my private network? 
+ How is the connection to the E2B control plane secured? 
+ How does BYOC handle traffic spikes? 
+ What runs in my account? 
+ How do I get BYOC? 
+ Contact
+ Bring E2B to your cloud. 
+ Your first call is with an engineer, not a sales script. We'll review your architecture, help with your security questionnaire, and price BYOC for your concurrency and regions.
+ Talk to an engineer 
+ Follow us on:
+ SOC 2 · HIPAA Trust center 
+ Company
+ About 
+ Careers 
+ Contact 
+ Security 
+ Brand assets 
+ E2B for Research 
+ E2B for Startups 
+ Resources
+ All Resources 
+ Blog 
+ Case studies 
+ Cookbook 
+ Docs 
+ Open source 
+ Product updates 
+ Talks 
+ System Dark Light 
+ English 简体中文 
+ © 2026 FoundryLabs, inc. dba E2B. All rights reserved. 
+ All Systems Operational 
+ Privacy 
+ Terms 
+ Security 
+ 

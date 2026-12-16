@@ -1,0 +1,334 @@
+{{- if .Values.viewer.enabled }}
+{{- $v := .Values.viewer }}
+{{- $a := .Values.agentbox }}
+{{- $g := .Values.global }}
+{{- $fullname := include "agentbox.fullname" . }}
+{{- $name := printf "%s-viewer" $fullname }}
+{{- $feSelector := include "agentbox.selector" (dict "root" . "component" "viewer-frontend") }}
+{{- $beSelector := include "agentbox.selector" (dict "root" . "component" "viewer-backend") }}
+{{- $configSecret := $v.backend.existingConfigSecret | default (printf "%s-backend-config" $name) }}
+{{- $cookieSecret := $v.cookieKey.existingSecret | default (printf "%s-cookie" $name) }}
+{{- $hasCookie := or $v.cookieKey.existingSecret $v.cookieKey.value }}
+{{- if and (gt (int $v.replicas) 1) (not $hasCookie) }}
+{{- fail (printf "viewer.replicas is %d but no session cookie key is set: set viewer.cookieKey.value (base64 of 32 random bytes) or viewer.cookieKey.existingSecret, or viewer.replicas: 1" (int $v.replicas)) }}
+{{- end }}
+{{- $dcv := $v.frontend.dcvSdk }}
+{{- $hasDcv := or $dcv.volume $dcv.image }}
+{{- /* The viewer backend's config file (viewer/README.md, "Backend"). */ -}}
+{{- $tls := dict "certFile" "/etc/agentbox-viewer/tls/tls.crt" "keyFile" "/etc/agentbox-viewer/tls/tls.key" "caFile" "/etc/agentbox-viewer/tls/ca.crt" }}
+{{- with $v.agentbox.serverName }}{{ $_ := set $tls "serverName" . }}{{ end }}
+{{- $cfg := dict
+  "apis" (dict
+    "httpAddr" "[::]:8080" "grpcAddr" "[::]:8081" "metricsAddr" "[::]:9090" "reflection" false
+    "rateLimit" $v.backend.rateLimit "timeouts" $v.backend.timeouts)
+  "log" (dict "level" ($v.backend.logLevel | default "info"))
+  "agentbox" (dict
+    "url" (include "agentbox.internalUrl" .)
+    "resource" ($v.agentbox.resource | default (include "agentbox.publicUrl" .))
+    "protocol" ($v.agentbox.protocol | default "grpc")
+    "tls" $tls)
+  "dependencies" (dict "auth" ($v.oidc.dsn | default "") "redis" ($v.backend.redisDsn | default ""))
+}}
+{{- $cfg = mergeOverwrite $cfg (deepCopy ($v.backend.config | default dict)) }}
+{{- if dig "apis" "logBody" false $cfg }}
+{{- fail "viewer.backend.config must not set apis.logBody: the access log would record the Live View address" }}
+{{- end }}
+{{- if not $v.backend.existingConfigSecret }}
+# The viewer backend's config file. A Secret: it holds the OIDC client secret.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}-backend-config
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  config.yaml: |
+    {{- toYaml $cfg | nindent 4 }}
+---
+{{- end }}
+{{- if and $v.cookieKey.value (not $v.cookieKey.existingSecret) }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}-cookie
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  COOKIE_KEY: {{ $v.cookieKey.value | quote }}
+  {{- with $v.cookieKey.previous }}
+  COOKIE_KEY_PREVIOUS: {{ . | quote }}
+  {{- end }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-backend
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- $beSelector | nindent 4 }}
+  ports:
+    # Connect, gRPC-Web and REST. The gRPC port 8081 carries no session cookie and is not exposed.
+    - name: http
+      port: 8080
+      targetPort: http
+      appProtocol: kubernetes.io/h2c
+    - name: metrics
+      port: 9090
+      targetPort: metrics
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-backend
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+    app.kubernetes.io/component: viewer-backend
+spec:
+  replicas: {{ $v.replicas }}
+  selector:
+    matchLabels:
+      {{- $beSelector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "agentbox.labels" . | nindent 8 }}
+        app.kubernetes.io/component: viewer-backend
+      annotations:
+        checksum/config: {{ toYaml $cfg | sha256sum }}
+        checksum/cookie: {{ printf "%s/%s/%s" $v.cookieKey.existingSecret $v.cookieKey.value $v.cookieKey.previous | sha256sum }}
+        {{- if $a.observability.metrics.enabled }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: /metrics
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with $a.imagePullSecretName }}
+      imagePullSecrets:
+        - name: {{ . }}
+      {{- end }}
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      {{- if gt (int $v.replicas) 1 }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- $beSelector | nindent 14 }}
+      {{- end }}
+      {{- include "agentbox.scheduling" (dict "root" . "own" $v) | nindent 6 }}
+      containers:
+        - name: viewer-backend
+          image: {{ $a.image.viewerBackend }}
+          imagePullPolicy: {{ $a.image.pullPolicy }}
+          securityContext:
+            {{- toYaml $v.backend.securityContext | nindent 12 }}
+          env:
+            - name: CONFIG_PATH
+              value: /etc/agentbox-viewer/config.yaml
+            - name: PRE_STOP
+              value: "5s"
+            - name: GRACEFUL_TIMEOUT
+              value: "20s"
+            {{- if $hasCookie }}
+            - name: COOKIE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $cookieSecret }}
+                  key: COOKIE_KEY
+            - name: COOKIE_KEY_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $cookieSecret }}
+                  key: COOKIE_KEY_PREVIOUS
+                  optional: true
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: grpc
+              containerPort: 8081
+            - name: metrics
+              containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            {{- toYaml $v.backend.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/agentbox-viewer
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: {{ $configSecret }}
+                  items:
+                    - {key: config.yaml, path: config.yaml}
+              # Client certificate for agentbox's internal listener.
+              - secret:
+                  name: {{ $v.clientTlsSecretName }}
+                  items:
+                    - {key: tls.crt, path: tls/tls.crt}
+                    - {key: tls.key, path: tls/tls.key}
+                    - {key: ca.crt, path: tls/ca.crt}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-frontend
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- $feSelector | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-frontend
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+    app.kubernetes.io/component: viewer-frontend
+spec:
+  replicas: {{ $v.replicas }}
+  selector:
+    matchLabels:
+      {{- $feSelector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "agentbox.labels" . | nindent 8 }}
+        app.kubernetes.io/component: viewer-frontend
+    spec:
+      automountServiceAccountToken: false
+      {{- with $a.imagePullSecretName }}
+      imagePullSecrets:
+        - name: {{ . }}
+      {{- end }}
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      {{- include "agentbox.scheduling" (dict "root" . "own" $v) | nindent 6 }}
+      {{- if $dcv.image }}
+      # Copies the operator-supplied AWS DCV Web Client SDK into the page's web root.
+      initContainers:
+        - name: dcv-sdk
+          image: {{ $dcv.image }}
+          imagePullPolicy: {{ $a.image.pullPolicy }}
+          command: ["sh", "-c", {{ printf "cp -R %s/. /dcv/" ($dcv.imagePath | trimSuffix "/") | quote }}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: dcv-sdk
+              mountPath: /dcv
+      {{- end }}
+      containers:
+        - name: viewer-frontend
+          image: {{ $a.image.viewerFrontend }}
+          imagePullPolicy: {{ $a.image.pullPolicy }}
+          securityContext:
+            {{- toYaml $v.frontend.securityContext | nindent 12 }}
+          env:
+            - name: DCV_SDK_PATH
+              value: {{ $v.frontend.dcvSdkPath | default "/dcv" | quote }}
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            {{- toYaml $v.frontend.resources | nindent 12 }}
+          {{- if $hasDcv }}
+          volumeMounts:
+            - name: dcv-sdk
+              mountPath: /public/dcv
+              readOnly: true
+          {{- end }}
+      {{- if $hasDcv }}
+      volumes:
+        - name: dcv-sdk
+          {{- if $dcv.volume }}
+          {{- toYaml $dcv.volume | nindent 10 }}
+          {{- else }}
+          emptyDir:
+            sizeLimit: 256Mi
+          {{- end }}
+      {{- end }}
+---
+# One origin for the page and its API (the backend's cookies are host-only, SameSite=Strict).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ $g.gateway }}
+      namespace: {{ $g.gatewayNamespace }}
+  hostnames:
+    - {{ $v.host | quote }}
+    {{- range $v.hostAliases }}
+    - {{ . | quote }}
+    {{- end }}
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /auth.v1.AuthService}
+        - path: {type: PathPrefix, value: /viewer.v1.ViewerService}
+        - path: {type: PathPrefix, value: /v1}
+      backendRefs:
+        - name: {{ $name }}-backend
+          port: 8080
+    # The page: /, /view/*, /auth/* (OIDC callbacks), /assets/*, /dcv/*, /healthz.
+    - matches:
+        - path: {type: PathPrefix, value: /}
+      backendRefs:
+        - name: {{ $name }}-frontend
+          port: 80
+{{- end }}

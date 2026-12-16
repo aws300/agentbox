@@ -1,0 +1,10 @@
+# Generated protobuf stubs: make -C protos gen-python
+backend/src/app/generated/
+.venv/
+__pycache__/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+frontend/dist-unmangled/

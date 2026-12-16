@@ -1,0 +1,324 @@
+name: Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref or SHA to validate
+        required: false
+        type: string
+    secrets:
+      BUF_TOKEN:
+        description: Optional Buf Schema Registry token (lifts the anonymous rate limit)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.repository }}-${{ inputs.ref || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  SOURCE_REF: ${{ inputs.ref || github.sha }}
+  # The proto modules depend on public Buf Schema Registry modules (buf.lock). Anonymous access
+  # works; the optional secret BUF_TOKEN authenticates it.
+  BUF_TOKEN: ${{ secrets.BUF_TOKEN }}
+  BUF_VERSION: "1.75.0"
+  GOLANGCI_LINT_VERSION: v2.15.0
+
+jobs:
+  go:
+    name: Go ${{ matrix.module }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The Go modules of the repository: the service, the view page's backend, the in-box
+        # daemon of the base image and the Go SDK.
+        module: [backend, viewer/backend, images/base, sdk/go]
+    # Tests that need a real Redis use TEST_REDIS_URI and skip without it. Tests against AWS
+    # (TestLive*) skip unless AGENTBOX_LIVE=1, which CI never sets.
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      TEST_REDIS_URI: redis://127.0.0.1:6379
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_REF }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache-dependency-path: ${{ matrix.module }}/go.sum
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race -count=1 ./...
+
+      - name: Check for a golangci-lint configuration
+        id: lintcfg
+        shell: bash
+        run: |
+          if [[ -f .golangci.yml ]]; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: golangci-lint
+        if: steps.lintcfg.outputs.present == 'true'
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: ${{ env.GOLANGCI_LINT_VERSION }}
+          working-directory: ${{ matrix.module }}
+
+  proto:
+    name: Proto lint, breaking & generated code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          fetch-depth: 0
+
+      # The generators run through `go tool` from the modules' go.mod (see each buf.gen.yaml).
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: |
+            backend/go.sum
+            viewer/backend/go.sum
+
+      - uses: bufbuild/buf-setup-action@v1
+        with:
+          version: ${{ env.BUF_VERSION }}
+          github_token: ${{ github.token }}
+
+      # images/base/spec/envd is E2B's envd interface, kept as published, so it is not linted
+      # against our style; its generated code is still checked below.
+      - name: Buf lint
+        run: |
+          buf lint protos
+          buf lint viewer/protos
+
+      - name: Buf breaking against main
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        run: buf breaking protos --against '.git#branch=origin/main,subdir=protos'
+
+      - name: Regenerate
+        shell: bash
+        run: |
+          make -C protos gen-go
+          if [[ -f viewer/protos/Makefile ]]; then
+            make -C viewer/protos gen-go
+          else
+            (cd viewer/protos && buf generate)
+          fi
+          make -C images/base gen
+
+      - name: Generated code is committed and current
+        shell: bash
+        run: |
+          generated=(backend/pkg/pb viewer/backend/pkg/pb images/base/gen)
+          git diff --exit-code -- "${generated[@]}"
+          if [[ -n "$(git status --porcelain --untracked-files=all -- "${generated[@]}")" ]]; then
+            git status --short -- "${generated[@]}"
+            echo "Generated protobuf files are not committed."
+            exit 1
+          fi
+
+  frontend:
+    name: Viewer frontend typecheck, test, build & gates
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: viewer/frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_REF }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: viewer/frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Test
+        run: npx vitest run
+
+      - name: Build
+        run: npx vite build
+
+      - name: Class gate
+        run: node scripts/check-classes.mjs
+
+      - name: CSS gate
+        run: node scripts/check-css.mjs
+
+  sdk-python:
+    name: Python SDK test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/python
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_REF }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install
+        run: python -m pip install -e '.[test]'
+
+      - name: Test
+        run: python -m pytest
+
+  sdk-typescript:
+    name: TypeScript SDK typecheck, test & build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/typescript
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_REF }}
+
+      # node --test runs the .ts tests with Node's built-in type stripping.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: sdk/typescript/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  helm:
+    name: Helm lint & render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_REF }}
+
+      - uses: azure/setup-helm@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Lint (defaults and examples)
+        run: |
+          helm lint charts/
+          for f in charts/examples/values-*.yaml; do helm lint charts/ -f "$f"; done
+
+      - name: Render (defaults and examples)
+        shell: bash
+        run: |
+          helm template agentbox charts/ > /dev/null
+          for f in charts/examples/values-*.yaml; do
+            helm template agentbox charts/ --namespace agentbox -f "$f" > /dev/null
+          done
+
+      - name: Rendering refuses unsafe values
+        shell: bash
+        run: |
+          expect_fail() {
+            if helm template agentbox charts/ "$@" > /dev/null 2>&1; then
+              echo "expected rendering to fail: $*"; exit 1
+            fi
+          }
+          expect_fail --set agentbox.replicas=2
+          expect_fail --set agentbox.sandbox.domain=sandbox.agentbox.example.com
+          expect_fail --set agentbox.internal.enabled=true
+          expect_fail --set viewer.enabled=true --set viewer.host=view.example.org
+          # The sandbox suffix form: one form only, a well-formed suffix, no host that would be
+          # served as a box, no E2B layer.
+          expect_fail --set agentbox.sandbox.suffix=-sbx.example.com --set agentbox.sandbox.domain=example-sandbox.net
+          expect_fail --set agentbox.sandbox.suffix=sbx.example.com
+          expect_fail --set agentbox.sandbox.suffix=-box.example.com --set agentbox.host=agent-box.example.com
+          expect_fail --set agentbox.sandbox.suffix=-sbx.example.com --set agentbox.config.e2b.enabled=true
+          # The playground runs as one replica, on a hostname of its own.
+          expect_fail --set playground.enabled=true
+          expect_fail --set playground.enabled=true --set playground.host=play.example.com --set playground.replicas=2
+          expect_fail --set playground.enabled=true --set playground.host=agentbox.example.com
+
+      # The rendered agentbox.yaml must load with the backend's own configuration loader.
+      - name: Rendered configuration loads in agentbox
+        run: scripts/check-chart-config.sh
+
+      - name: Deploy values renderer
+        env:
+          IMAGE_REPO: registry.example.com/agentbox
+          HOST: agentbox.example.com
+          REDIS_DSN: redis://redis.example.internal:6379
+          AWS_REGION: us-west-2
+        run: |
+          scripts/render-values.sh > "${RUNNER_TEMP}/override.yaml"
+          helm template agentbox charts/ -f charts/examples/values-minimal.yaml \
+            -f "${RUNNER_TEMP}/override.yaml" > /dev/null
+          # The other image layout: one repository per component.
+          env -u IMAGE_REPO IMAGE_REGISTRY=registry.example.com/agentbox IMAGE_TAG=1 \
+            scripts/render-values.sh > "${RUNNER_TEMP}/override.yaml"
+          helm template agentbox charts/ -f charts/examples/values-minimal.yaml \
+            -f "${RUNNER_TEMP}/override.yaml" > /dev/null
+
+  deploy-assets:
+    name: CloudFormation & scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_REF }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # Offline: cfn-lint checks the template against the CloudFormation resource schemas.
+      - name: cfn-lint
+        run: |
+          python -m pip install --quiet cfn-lint
+          cfn-lint deploy/cloudformation/agentbox.yaml
+
+      - name: shellcheck
+        run: shellcheck scripts/*.sh

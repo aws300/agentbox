@@ -1,0 +1,19 @@
+# Go stubs for boxd. Run `make gen` in this directory.
+#
+# The generators are the ones pinned by the tool block of backend/go.mod, so
+# nothing has to be installed on PATH.
+version: v2
+
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/aws300/agentbox/images/base/gen
+
+plugins:
+  - local: ["go", "tool", "-C", "../../backend", "protoc-gen-go"]
+    out: gen
+    opt: paths=source_relative
+  - local: ["go", "tool", "-C", "../../backend", "protoc-gen-connect-go"]
+    out: gen
+    opt: paths=source_relative

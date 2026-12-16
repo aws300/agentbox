@@ -1,0 +1,375 @@
+{{- if .Values.playground.enabled }}
+{{- $pg := .Values.playground }}
+{{- $a := .Values.agentbox }}
+{{- $g := .Values.global }}
+{{- $obs := $a.observability }}
+{{- $fullname := include "agentbox.fullname" . }}
+{{- $name := printf "%s-playground" $fullname }}
+{{- $sa := $pg.serviceAccount.name | default $name }}
+{{- $feSelector := include "agentbox.selector" (dict "root" . "component" "playground-frontend") }}
+{{- $beSelector := include "agentbox.selector" (dict "root" . "component" "playground-backend") }}
+{{- $configSecret := $pg.backend.existingConfigSecret | default (printf "%s-backend-config" $name) }}
+{{- $cookieSecret := $pg.cookieKey.existingSecret | default (printf "%s-cookie" $name) }}
+{{- $hasCookie := or $pg.cookieKey.existingSecret $pg.cookieKey.value }}
+{{- $region := $pg.agent.awsRegion | default (($a.config.aws | default dict).region) | default "" }}
+{{- $tracing := ne ($obs.traces.otlpEndpoint | default "") "" }}
+{{- /* The playground backend's config file (playground/README.md, "Configuration"). */ -}}
+{{- $agentboxUrl := $pg.agentbox.url | default (include "agentbox.publicUrl" .) }}
+{{- $cfg := dict
+  "apis" (dict
+    "httpAddr" "[::]:8080" "grpcAddr" "[::]:8081" "metricsAddr" "[::]:9090" "reflection" false
+    "tracing" $tracing "rateLimit" $pg.backend.rateLimit "timeouts" $pg.backend.timeouts)
+  "log" (dict "level" ($pg.backend.logLevel | default "info"))
+  "dependencies" (dict "auth" ($pg.oidc.dsn | default "") "redis" ($pg.backend.redisDsn | default ""))
+  "playground" (dict
+    "agentbox" (dict
+      "url" $agentboxUrl
+      "audience" ($pg.agentbox.audience | default $agentboxUrl)
+      "scopes" $pg.agentbox.scopes)
+    "delegation" $pg.delegation
+    "agent" $pg.agent
+    "scenarios" $pg.scenarios
+    "limits" $pg.limits)
+}}
+{{- $cfg = mergeOverwrite $cfg (deepCopy ($pg.backend.config | default dict)) }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $sa }}
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+  {{- if or $pg.irsaRoleArn $pg.serviceAccount.annotations }}
+  annotations:
+    {{- with $pg.irsaRoleArn }}
+    # IRSA: a role that may invoke the Bedrock model of playground.agent.model. Not agentbox's
+    # pod role, and no AgentCore permission: boxes and browsers are reached through agentbox
+    # with the user's delegated token.
+    eks.amazonaws.com/role-arn: {{ . | quote }}
+    {{- end }}
+    {{- with $pg.serviceAccount.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- end }}
+# The pod reads no Kubernetes API; IRSA injects its own projected token.
+automountServiceAccountToken: false
+---
+{{- if not $pg.backend.existingConfigSecret }}
+# The playground backend's config file. A Secret: it may hold an OIDC client secret
+# (oidc.dsn) and a Redis DSN.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}-backend-config
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  config.yaml: |
+    {{- toYaml $cfg | nindent 4 }}
+---
+{{- end }}
+{{- if and $pg.cookieKey.value (not $pg.cookieKey.existingSecret) }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}-cookie
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  COOKIE_KEY: {{ $pg.cookieKey.value | quote }}
+  {{- with $pg.cookieKey.previous }}
+  COOKIE_KEY_PREVIOUS: {{ . | quote }}
+  {{- end }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-backend
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- $beSelector | nindent 4 }}
+  ports:
+    # Connect, gRPC-Web and REST. The gRPC port 8081 is not exposed.
+    - name: http
+      port: 8080
+      targetPort: http
+      appProtocol: kubernetes.io/h2c
+    - name: metrics
+      port: 9090
+      targetPort: metrics
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-backend
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+    app.kubernetes.io/component: playground-backend
+spec:
+  replicas: {{ $pg.replicas }}
+  # One process holds every conversation: never run the old and the new pod side by side.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- $beSelector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "agentbox.labels" . | nindent 8 }}
+        app.kubernetes.io/component: playground-backend
+      annotations:
+        checksum/config: {{ toYaml $cfg | sha256sum }}
+        checksum/secrets: {{ printf "%s/%s/%s/%s/%s/%s" $pg.cookieKey.existingSecret $pg.cookieKey.value $pg.cookieKey.previous $pg.oidc.existingSecret $pg.oidc.existingSecretKey $pg.agentSecret.existingSecret | sha256sum }}
+        {{- if $obs.metrics.enabled }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: /metrics
+        {{- end }}
+    spec:
+      serviceAccountName: {{ $sa }}
+      {{- with $a.imagePullSecretName }}
+      imagePullSecrets:
+        - name: {{ . }}
+      {{- end }}
+      # A running turn is cancelled at shutdown; there is nothing to drain for long.
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      {{- include "agentbox.scheduling" (dict "root" . "own" $pg) | nindent 6 }}
+      containers:
+        - name: playground-backend
+          image: {{ $a.image.playgroundBackend }}
+          imagePullPolicy: {{ $a.image.pullPolicy }}
+          securityContext:
+            {{- toYaml $pg.backend.securityContext | nindent 12 }}
+          env:
+            - name: CONFIG_PATH
+              value: /etc/agentbox-playground/config.yaml
+            # The session is an encrypted HttpOnly cookie that holds the access token. The
+            # frontend container carries the same setting.
+            - name: CREDENTIALS_COOKIE
+              value: "true"
+            # The root file system is read-only. Everything that writes (the SDK's state, the
+            # agent's working directory, Python and Playwright temporary files) goes to /tmp.
+            - name: HOME
+              value: /tmp
+            - name: TMPDIR
+              value: /tmp
+            - name: PRE_STOP
+              value: "5s"
+            - name: GRACEFUL_TIMEOUT
+              value: "20s"
+            {{- with $region }}
+            - name: AWS_REGION
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $pg.agentSecret.existingSecret }}
+            - name: PLAYGROUND_AGENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: {{ $pg.agentSecret.key | default "PLAYGROUND_AGENT_SECRET" }}
+            {{- end }}
+            {{- with $pg.oidc.existingSecret }}
+            - name: APP_DEPENDENCIES_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: {{ $pg.oidc.existingSecretKey | default "APP_DEPENDENCIES_AUTH" }}
+            {{- end }}
+            {{- if $hasCookie }}
+            - name: COOKIE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $cookieSecret }}
+                  key: COOKIE_KEY
+            - name: COOKIE_KEY_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $cookieSecret }}
+                  key: COOKIE_KEY_PREVIOUS
+                  optional: true
+            {{- end }}
+            {{- with $obs.traces.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ printf "http://%s" . | quote }}
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: grpc
+            - name: OTEL_SERVICE_NAME
+              value: agentbox-playground
+            - name: OTEL_TRACES_SAMPLER
+              value: parentbased_traceidratio
+            - name: OTEL_TRACES_SAMPLER_ARG
+              value: {{ $obs.traces.samplingRatio | quote }}
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: {{ printf "service.name=agentbox-playground,service.namespace=%s" $.Release.Namespace | quote }}
+            {{- end }}
+            {{- with $pg.backend.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: grpc
+              containerPort: 8081
+            - name: metrics
+              containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml $pg.backend.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/agentbox-playground
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          secret:
+            secretName: {{ $configSecret }}
+            defaultMode: 0440
+            items:
+              - {key: config.yaml, path: config.yaml}
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ $pg.backend.tmpSizeLimit | default "1Gi" }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-frontend
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- $feSelector | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-frontend
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+    app.kubernetes.io/component: playground-frontend
+spec:
+  replicas: {{ $pg.replicas }}
+  selector:
+    matchLabels:
+      {{- $feSelector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "agentbox.labels" . | nindent 8 }}
+        app.kubernetes.io/component: playground-frontend
+    spec:
+      automountServiceAccountToken: false
+      {{- with $a.imagePullSecretName }}
+      imagePullSecrets:
+        - name: {{ . }}
+      {{- end }}
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      {{- include "agentbox.scheduling" (dict "root" . "own" $pg) | nindent 6 }}
+      containers:
+        - name: playground-frontend
+          image: {{ $a.image.playgroundFrontend }}
+          imagePullPolicy: {{ $a.image.pullPolicy }}
+          securityContext:
+            {{- toYaml $pg.frontend.securityContext | nindent 12 }}
+          env:
+            # The page signs in with the session cookie, not with a token it holds itself.
+            - name: CREDENTIALS_COOKIE
+              value: "true"
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            {{- toYaml $pg.frontend.resources | nindent 12 }}
+---
+# One origin for the page and its API (the session cookie is host-only).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ $g.gateway }}
+      namespace: {{ $g.gatewayNamespace }}
+  hostnames:
+    - {{ $pg.host | quote }}
+    {{- range $pg.hostAliases }}
+    - {{ . | quote }}
+    {{- end }}
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /auth.v1.AuthService}
+        - path: {type: PathPrefix, value: /playground.v1.PlaygroundService}
+        - path: {type: PathPrefix, value: /v1}
+      backendRefs:
+        - name: {{ $name }}-backend
+          port: 8080
+    # The page: /, /auth/oidc/* (OIDC callbacks), /assets/*, /healthz.
+    - matches:
+        - path: {type: PathPrefix, value: /}
+      backendRefs:
+        - name: {{ $name }}-frontend
+          port: 80
+{{- if $g.envoyGateway }}
+---
+# A chat turn is one response stream that stays open for as long as the agent works
+# (playground.agent.turnTimeout): no request timeout, idle connections closed after
+# playground.routes.streamIdleTimeout.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ $name }}
+  timeout:
+    http:
+      requestTimeout: 0s
+      connectionIdleTimeout: {{ $pg.routes.streamIdleTimeout }}
+{{- end }}
+{{- end }}

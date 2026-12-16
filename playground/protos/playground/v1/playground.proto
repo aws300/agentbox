@@ -1,0 +1,281 @@
+syntax = "proto3";
+
+package playground.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+// PlaygroundService is the API of the agentbox playground: a signed-in user chats with an
+// agent that does its work through agentbox.
+//
+// Identity: the caller is the user of the playground's own sign-in session. No message
+// carries a user field. A conversation or an artifact of another user answers NOT_FOUND,
+// like one that does not exist.
+//
+// Errors carry a google.rpc.ErrorInfo with domain "playground.v1" and one of the reasons
+// SCENARIO_NOT_FOUND, CONVERSATION_NOT_FOUND, ARTIFACT_NOT_FOUND, TURN_IN_PROGRESS,
+// SIGN_IN_REQUIRED, DELEGATION_FAILED, AGENTBOX_UNAVAILABLE.
+//
+// Lifecycle: a conversation opens boxes, a cloud browser and conversations with a managed
+// agent in agentbox. They stay open between turns, so a follow-up continues where the last
+// turn stopped, and are closed by CloseBoxes, by CloseAllBoxes (sign-out), when the
+// conversation expires and when the server stops. Only what a conversation opened itself is
+// ever listed or closed.
+service PlaygroundService {
+  // ListScenarios returns the scenarios a conversation can be started in.
+  rpc ListScenarios(ListScenariosRequest) returns (ListScenariosResponse) {
+    option (google.api.http) = {get: "/v1/scenarios"};
+  }
+
+  // Chat runs one turn of a conversation and streams what the agent does. The first event
+  // is always `started` and the last is always `done`; a turn that fails sends `error`
+  // before `done`. A user runs one turn at a time: a second one while the first is still
+  // running is RESOURCE_EXHAUSTED (TURN_IN_PROGRESS). Closing the stream cancels the turn.
+  rpc Chat(ChatRequest) returns (stream ChatResponse) {
+    option (google.api.http) = {
+      post: "/v1/chat"
+      body: "*"
+    };
+  }
+
+  // GetArtifact returns a file the agent showed in one of the caller's conversations.
+  rpc GetArtifact(GetArtifactRequest) returns (GetArtifactResponse) {
+    option (google.api.http) = {get: "/v1/artifacts/{artifact_id}"};
+  }
+
+  // ListOpenBoxes returns what the conversation opened in agentbox and has not been closed:
+  // by the caller, or by agentbox after its idle timeout. It asks agentbox, so a box that
+  // ended there is not listed.
+  rpc ListOpenBoxes(ListOpenBoxesRequest) returns (ListOpenBoxesResponse) {
+    option (google.api.http) = {get: "/v1/conversations/{conversation_id}/boxes"};
+  }
+
+  // CloseBoxes closes what the conversation opened: all of it, or the boxes named. The
+  // conversation itself stays, and a later turn opens again what it needs. A box that is
+  // already gone counts as closed; an id the conversation did not open is ignored. While a
+  // turn of the conversation is running it is FAILED_PRECONDITION (TURN_IN_PROGRESS).
+  rpc CloseBoxes(CloseBoxesRequest) returns (CloseBoxesResponse) {
+    option (google.api.http) = {
+      post: "/v1/conversations/{conversation_id}/boxes:close"
+      body: "*"
+    };
+  }
+
+  // CloseAllBoxes closes what every conversation of the caller opened and stops a turn that
+  // is still running. The page calls it before it signs the user out.
+  rpc CloseAllBoxes(CloseAllBoxesRequest) returns (CloseAllBoxesResponse) {
+    option (google.api.http) = {
+      post: "/v1/boxes:closeAll"
+      body: "*"
+    };
+  }
+}
+
+// Scenario is one kind of work the agent can be asked to do, named after the capability of
+// agentbox it shows (a "Box"): a system prompt and a tool set on the server, described here
+// for the scenario switch. The list is ordered from the simplest to the most complete.
+message Scenario {
+  string scenario_id = 1;
+  string title = 2;
+  // One line.
+  string description = 3;
+  // Messages a user can start with.
+  repeated string starter_prompts = 4;
+  // What does the work behind the scenario, for example "AgentCore Code Interpreter".
+  string component = 5;
+}
+
+message ListScenariosRequest {}
+
+message ListScenariosResponse {
+  repeated Scenario scenarios = 1;
+}
+
+message ChatRequest {
+  // Required for the first turn; ignored afterwards (a conversation keeps its scenario).
+  string scenario_id = 1 [(buf.validate.field).string = {
+    max_len: 63
+    pattern: "^(|[a-z0-9][a-z0-9-]*)$"
+  }];
+  // Empty for the first turn: the server generates the id and returns it in `started`.
+  string conversation_id = 2 [(buf.validate.field).string = {
+    max_len: 64
+    pattern: "^[A-Za-z0-9_-]*$"
+  }];
+  string message = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_bytes: 16384
+  }];
+}
+
+// ChatResponse is one event of a running turn.
+message ChatResponse {
+  oneof event {
+    TurnStarted started = 1;
+    TextDelta text_delta = 2;
+    ToolCallStarted tool_started = 3;
+    ToolCallFinished tool_finished = 4;
+    Artifact artifact_added = 5;
+    WatchLink watch_link = 6;
+    TurnError error = 7;
+    TurnDone done = 8;
+    // The conversation opened a box, or found one it had opened before still open.
+    OpenBox box_opened = 9;
+    // A box of the conversation is gone: agentbox ended it since the last turn.
+    BoxClosed box_closed = 10;
+  }
+}
+
+// TurnStarted names the conversation the turn belongs to.
+message TurnStarted {
+  string conversation_id = 1;
+  string scenario_id = 2;
+}
+
+// TextDelta is the next piece of the assistant's answer.
+message TextDelta {
+  string text = 1;
+}
+
+// ToolCallStarted says the agent began to use a tool.
+message ToolCallStarted {
+  // Matches the ToolCallFinished of the same call.
+  string call_id = 1;
+  // The tool's name as agentbox or the playground names it, for example "box_execute_command".
+  string tool = 2;
+  // What the call does, in a few words for a person. Never a token or an address that
+  // carries a credential.
+  string summary = 3;
+}
+
+// ToolCallFinished says a tool call ended.
+message ToolCallFinished {
+  string call_id = 1;
+  string tool = 2;
+  // The beginning of the tool's answer, shortened for a person.
+  string summary = 3;
+  bool failed = 4;
+}
+
+// Artifact describes a file the agent showed: a render, a chart, a screenshot.
+message Artifact {
+  string artifact_id = 1;
+  // File name, for display and for a download.
+  string name = 2;
+  // For example "image/png".
+  string media_type = 3;
+  int64 size_bytes = 4;
+}
+
+// WatchLink is a link to the agentbox view page of the conversation's cloud browser. It
+// grants nothing by itself: the page asks the user to sign in and confirm.
+message WatchLink {
+  string url = 1;
+}
+
+// TurnError says why a turn failed. The message is written for the user.
+message TurnError {
+  // Machine-readable: AGENT_FAILED, AGENTBOX_UNAVAILABLE, DELEGATION_FAILED, TIMEOUT.
+  string reason = 1;
+  string message = 2;
+}
+
+// TurnDone ends a turn.
+message TurnDone {}
+
+message GetArtifactRequest {
+  string artifact_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+    pattern: "^[A-Za-z0-9_-]+$"
+  }];
+}
+
+message GetArtifactResponse {
+  Artifact artifact = 1;
+  bytes data = 2;
+}
+
+// BoxKind says which capability of agentbox an open box is.
+enum BoxKind {
+  BOX_KIND_UNSPECIFIED = 0;
+  // A box of the Code Interpreter environment.
+  BOX_KIND_CODE_INTERPRETER = 1;
+  // A cloud browser.
+  BOX_KIND_BROWSER = 2;
+  // A box of a custom container image (Runtime v2).
+  BOX_KIND_CUSTOM_IMAGE = 3;
+  // A conversation with a managed agent.
+  BOX_KIND_SUB_AGENT = 4;
+}
+
+// BoxState is where an open box is in its life. A box that has ended is not listed at all.
+enum BoxState {
+  BOX_STATE_UNSPECIFIED = 0;
+  BOX_STATE_STARTING = 1;
+  BOX_STATE_OPEN = 2;
+  BOX_STATE_CLOSING = 3;
+}
+
+// OpenBox is something a conversation opened in agentbox and has not closed yet.
+message OpenBox {
+  // The id in agentbox: of the box, of the browser, or the handle of the conversation with
+  // the managed agent. It is of use only with the caller's own access to agentbox.
+  string box_id = 1;
+  BoxKind kind = 2;
+  // The environment of a box or a browser, or the name of the managed agent.
+  string name = 3;
+  BoxState state = 4;
+  google.protobuf.Timestamp open_time = 5;
+}
+
+// BoxClosed names a box that is no longer open.
+message BoxClosed {
+  string box_id = 1;
+}
+
+message ListOpenBoxesRequest {
+  string conversation_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+    pattern: "^[A-Za-z0-9_-]+$"
+  }];
+}
+
+message ListOpenBoxesResponse {
+  repeated OpenBox boxes = 1;
+}
+
+message CloseBoxesRequest {
+  string conversation_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+    pattern: "^[A-Za-z0-9_-]+$"
+  }];
+  // Empty: everything the conversation opened.
+  repeated string box_ids = 2 [(buf.validate.field).repeated = {
+    max_items: 32
+    items: {
+      string: {
+        min_len: 1
+        max_len: 128
+      }
+    }
+  }];
+}
+
+message CloseBoxesResponse {
+  // Closed by this call, or already gone.
+  repeated string closed_box_ids = 1;
+  // Could not be closed now. They are still listed, and agentbox ends them after its idle
+  // timeout if nobody closes them.
+  repeated string failed_box_ids = 2;
+}
+
+message CloseAllBoxesRequest {}
+
+message CloseAllBoxesResponse {
+  repeated string closed_box_ids = 1;
+  repeated string failed_box_ids = 2;
+}

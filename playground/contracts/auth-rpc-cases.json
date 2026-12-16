@@ -1,0 +1,118 @@
+{
+  "issuer": "https://issuer.example.com",
+  "client_id": "shared-client",
+  "client_secret": "shared-secret",
+  "scope": "openid profile email groups",
+  "authorization_endpoint": "https://issuer.example.com/authorize",
+  "authorize": {
+    "request": {
+      "redirect_uri": "https://app.example.com/callback?source=contract",
+      "code_challenge": "contract-code-challenge",
+      "state": "contract-state"
+    },
+    "expected_query": {
+      "response_type": "code",
+      "client_id": "shared-client",
+      "redirect_uri": "https://app.example.com/callback?source=contract",
+      "code_challenge": "contract-code-challenge",
+      "code_challenge_method": "S256",
+      "state": "contract-state",
+      "scope": "openid profile email groups"
+    }
+  },
+  "guest": {
+    "sub": "guest",
+    "unimplemented_methods": ["Authorize", "Token", "Logout"],
+    "expected_code": "unimplemented"
+  },
+  "token_request": {
+    "grant_type": "authorization_code",
+    "code": "contract-code",
+    "redirect_uri": "https://app.example.com/callback",
+    "code_verifier": "contract-verifier"
+  },
+  "error_cases": [
+    {
+      "name": "guest_authorize",
+      "method": "Authorize",
+      "provider": "guest",
+      "expected_code": "unimplemented"
+    },
+    {
+      "name": "guest_token",
+      "method": "Token",
+      "provider": "guest",
+      "expected_code": "unimplemented"
+    },
+    {
+      "name": "guest_logout",
+      "method": "Logout",
+      "provider": "guest",
+      "expected_code": "unimplemented"
+    },
+    {
+      "name": "unsupported_grant",
+      "method": "Token",
+      "provider": "configured",
+      "grant_type": "client_credentials",
+      "expected_code": "invalid_argument"
+    },
+    {
+      "name": "token_endpoint_non_200",
+      "method": "Token",
+      "provider": "configured",
+      "http_status": 401,
+      "http_body": "{\"error\":\"invalid_grant\"}",
+      "expected_code": "unauthenticated"
+    },
+    {
+      "name": "token_json_decode_error",
+      "method": "Token",
+      "provider": "configured",
+      "http_status": 200,
+      "http_body": "{\"access_token\":",
+      "expected_code": "internal"
+    },
+    {
+      "name": "logout_missing_endpoint",
+      "method": "Logout",
+      "provider": "configured_without_logout",
+      "expected_code": "failed_precondition"
+    }
+  ],
+  "user_info": {
+    "claims": {
+      "sub": "contract-user",
+      "name": "Contract User",
+      "email": "contract.user@example.com",
+      "picture": "https://cdn.example.com/contract-user.png",
+      "project_id": "project-contract",
+      "groups": ["admin", "engineering"]
+    }
+  },
+  "logout_request": {
+    "redirect_uri": "https://app.example.com/signed-out",
+    "id_token_hint": "contract-id-token"
+  },
+  "cookie_semantics": {
+    "fixture": "cookie-session-cases.json",
+    "hidden_token_fields": ["access_token", "refresh_token", "id_token"],
+    "visible": {
+      "token_type": "Bearer",
+      "expires_in": 3600,
+      "sub": "contract-user"
+    },
+    "set_cookie_names": ["credentials_refresh", "credentials_token"],
+    "set_cookie_count": 2,
+    "logout_clear_count": 2,
+    "token_response": {
+      "token_type": "Bearer",
+      "access_token": "contract-access-token",
+      "refresh_token": "contract-refresh-token",
+      "expires_in": 3600,
+      "refresh_expires_in": 7200,
+      "id_token": "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJjb250cmFjdC11c2VyIn0.signature",
+      "sub": "contract-user"
+    }
+  }
+}

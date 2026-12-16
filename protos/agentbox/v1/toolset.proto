@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package agentbox.v1;
+
+import "google/api/annotations.proto";
+
+option go_package = "github.com/aws300/agentbox/backend/pkg/pb/agentbox/v1;agentboxv1";
+
+// ToolsetService lists the toolsets (AgentCore Gateway) the caller may use. The tools
+// themselves are called over MCP at /mcp/toolsets/{name}.
+service ToolsetService {
+  // ListToolsets lists the toolsets the caller may use.
+  rpc ListToolsets(ListToolsetsRequest) returns (ListToolsetsResponse) {
+    option (google.api.http) = {get: "/v1/toolsets"};
+  }
+}
+
+// Toolset is a named set of tools.
+message Toolset {
+  string name = 1;
+  string description = 2;
+  // The MCP endpoint path on agentbox, /mcp/toolsets/{name}.
+  string mcp_path = 3;
+}
+
+message ListToolsetsRequest {}
+
+message ListToolsetsResponse {
+  repeated Toolset toolsets = 1;
+}

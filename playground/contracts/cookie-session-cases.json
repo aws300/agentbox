@@ -1,0 +1,10 @@
+{
+  "primary_key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "previous_key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+  "previous_ciphertext": "AAECAwQFBgcICQoLLzo81S9Rxp7Zn7ujVRtzSHwbjAp71UFL8nLy1L4j-XQ84TWO",
+  "plaintext": "shared-refresh-token",
+  "host": "api.example.com:443",
+  "domain": "example.com",
+  "expires_in": 3600,
+  "max_age": 3540
+}

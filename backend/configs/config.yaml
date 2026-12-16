@@ -1,0 +1,19 @@
+# Listeners and platform features, read by common-go (config.Init). What agentbox trusts and
+# offers is in agentbox.yaml next to this file.
+apis:
+  httpAddr: "[::]:8080"     # MCP, Connect, REST, A2A, WebSocket proxies, /healthz, /readyz
+  grpcAddr: "[::]:8081"     # native gRPC, grpc.health.v1
+  metricsAddr: "[::]:9090"  # Prometheus /metrics
+  reflection: false
+  # Unary deadline. Streams (executions, agent invocations) are never bounded by it.
+  timeouts:
+    default: 120s
+
+log:
+  level: info
+
+dependencies:
+  # Shared state of all replicas: resource records, quota, tickets, leases. Required for
+  # more than one replica. Empty: process memory, one replica only.
+  #   redis: "redis://localhost:6379"
+  redis: ""

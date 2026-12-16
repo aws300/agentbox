@@ -1,0 +1,199 @@
+syntax = "proto3";
+
+package agentbox.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/aws300/agentbox/backend/pkg/pb/agentbox/v1;agentboxv1";
+
+// BrowserService manages cloud browsers (AgentCore Browser). agentbox does not implement
+// click or type tools: an agent drives the browser with its own Playwright or Browser Use
+// over the CDP address.
+//
+// Identity comes from the access token only, as in BoxService.
+service BrowserService {
+  // StartBrowser starts a browser session in an admin-defined browser environment.
+  rpc StartBrowser(StartBrowserRequest) returns (StartBrowserResponse) {
+    option (google.api.http) = {
+      post: "/v1/browsers"
+      body: "*"
+    };
+  }
+
+  // GetBrowser returns one of the caller's browsers.
+  rpc GetBrowser(GetBrowserRequest) returns (GetBrowserResponse) {
+    option (google.api.http) = {get: "/v1/browsers/{browser_id}"};
+  }
+
+  // ListBrowsers lists the caller's browsers that are not stopped.
+  rpc ListBrowsers(ListBrowsersRequest) returns (ListBrowsersResponse) {
+    option (google.api.http) = {get: "/v1/browsers"};
+  }
+
+  // StopBrowser ends the browser session.
+  rpc StopBrowser(StopBrowserRequest) returns (StopBrowserResponse) {
+    option (google.api.http) = {
+      post: "/v1/browsers/{browser_id}:stop"
+      body: "*"
+    };
+  }
+
+  // ConnectBrowser returns the CDP address: agentbox's own WebSocket proxy. The address
+  // carries no credential; the upgrade request must send the access token, or a ticket
+  // from CreateBrowserTicket.
+  rpc ConnectBrowser(ConnectBrowserRequest) returns (ConnectBrowserResponse) {
+    option (google.api.http) = {
+      post: "/v1/browsers/{browser_id}:connect"
+      body: "*"
+    };
+  }
+
+  // CreateBrowserTicket issues a one-time ticket for a CDP client that cannot set an
+  // Authorization header. Bound to the browser and the caller, consumed by the first
+  // connection, valid for at most 60 seconds. Never returned by an MCP tool.
+  rpc CreateBrowserTicket(CreateBrowserTicketRequest) returns (CreateBrowserTicketResponse) {
+    option (google.api.http) = {
+      post: "/v1/browsers/{browser_id}:ticket"
+      body: "*"
+    };
+  }
+
+  // RequestLiveView records a request to watch the browser and returns a link to the view
+  // page. The link is not a capability: the page asks the user to sign in and confirm
+  // before a Live View address is issued, and only to that page.
+  rpc RequestLiveView(RequestLiveViewRequest) returns (RequestLiveViewResponse) {
+    option (google.api.http) = {
+      post: "/v1/browsers/{browser_id}:liveView"
+      body: "*"
+    };
+  }
+}
+
+// BrowserState is the lifecycle state of a browser.
+enum BrowserState {
+  BROWSER_STATE_UNSPECIFIED = 0;
+  BROWSER_STATE_CREATING = 1;
+  BROWSER_STATE_READY = 2;
+  BROWSER_STATE_STOPPING = 3;
+  BROWSER_STATE_STOPPED = 4;
+}
+
+// BrowserControl says who drives the browser.
+enum BrowserControl {
+  BROWSER_CONTROL_UNSPECIFIED = 0;
+  // The agent drives it over CDP.
+  BROWSER_CONTROL_AGENT = 1;
+  // A human took over through Live View; CDP connections are refused.
+  BROWSER_CONTROL_HUMAN = 2;
+}
+
+// Browser is one cloud browser session.
+message Browser {
+  // Server-generated, random and opaque.
+  string browser_id = 1;
+  string name = 2;
+  string environment = 3;
+  BrowserState state = 4;
+  BrowserControl control = 5;
+  google.protobuf.Timestamp create_time = 6;
+  google.protobuf.Timestamp expire_time = 7;
+}
+
+message StartBrowserRequest {
+  // Admin-defined browser environment. Defaults to "browser".
+  string environment = 1 [(buf.validate.field).string = {
+    max_len: 63
+    pattern: "^(|[a-z0-9][a-z0-9-]*)$"
+  }];
+  // Optional. Makes the start safe to retry.
+  string name = 2 [(buf.validate.field).string = {
+    max_len: 63
+    pattern: "^(|[A-Za-z0-9][A-Za-z0-9._-]*)$"
+  }];
+  // Optional name of a saved profile (cookies, local storage) of the caller.
+  string profile = 3 [(buf.validate.field).string = {
+    max_len: 63
+    pattern: "^(|[A-Za-z0-9][A-Za-z0-9._-]*)$"
+  }];
+}
+
+message StartBrowserResponse {
+  Browser browser = 1;
+}
+
+message GetBrowserRequest {
+  string browser_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+message GetBrowserResponse {
+  Browser browser = 1;
+}
+
+message ListBrowsersRequest {}
+
+message ListBrowsersResponse {
+  repeated Browser browsers = 1;
+}
+
+message StopBrowserRequest {
+  string browser_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Save cookies and local storage under this profile name before stopping.
+  string save_profile = 2 [(buf.validate.field).string = {
+    max_len: 63
+    pattern: "^(|[A-Za-z0-9][A-Za-z0-9._-]*)$"
+  }];
+}
+
+message StopBrowserResponse {
+  Browser browser = 1;
+}
+
+message ConnectBrowserRequest {
+  string browser_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+message ConnectBrowserResponse {
+  // wss://<agentbox>/v1/browsers/{browser_id}/cdp
+  string cdp_url = 1;
+  // When the browser session itself ends.
+  google.protobuf.Timestamp expire_time = 2;
+}
+
+message CreateBrowserTicketRequest {
+  string browser_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+message CreateBrowserTicketResponse {
+  // The CDP address with the ticket in its query string. A bearer capability: do not log
+  // it and do not show it to a model.
+  string cdp_url = 1;
+  google.protobuf.Timestamp expire_time = 2;
+}
+
+message RequestLiveViewRequest {
+  string browser_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+message RequestLiveViewResponse {
+  // The agentbox view page. Safe to show: it grants nothing without the user's sign-in.
+  string view_page_url = 1;
+  // When the view request expires.
+  google.protobuf.Timestamp expire_time = 2;
+}

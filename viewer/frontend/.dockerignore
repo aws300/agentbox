@@ -1,0 +1,8 @@
+node_modules
+dist
+# The comparison build (`MANGLE=0`), written beside `dist/` because the prerender ignores
+# `--outDir`. It is not part of the image and must not be in its context.
+dist-unmangled
+.vite
+*.log
+.DS_Store

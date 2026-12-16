@@ -1,0 +1,4 @@
+# A byte-for-byte copy of ../contracts/ratelimit/gcra.lua (the Docker build context is this
+# directory, so it is copied). Redis hashes the script, so a checkout must not rewrite its
+# line endings.
+src/infra/ratelimit/gcra.lua      text eol=lf

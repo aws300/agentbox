@@ -1,0 +1,479 @@
+/* The stylesheet: Porcelain, light and dark, and nothing this app does not draw.
+
+   `source("../")` scopes Tailwind's scan to `src/`. Left to itself the scan starts from the
+   working directory and reads every text file it finds, the README and `node_modules/.cache`
+   included, and the sheet grows to about a megabyte.
+
+   ── How this differs from the template's sheet ───────────────────────────────────
+   The token NAMES and VALUES are the template's, so a component written against one sheet
+   renders the same on the other. But where `design/src/styles/index.css` carries every material
+   and component rule as plain rules, emitted whether used or not, here every material is a
+   Tailwind `@utility`, emitted only if a class in `src/` asks for it.
+
+   So when a component comes across from the template: there the materials are UNLAYERED and beat
+   any utility on the same element; here they are utilities among utilities. Two classes that set
+   one property on one element have no reliable winner here, and with no `tailwind-merge` either,
+   a component is written so they never meet.
+
+   ── Comments in `src/` are read by the scan ─────────────────────────────────────
+   Tailwind reads comments as text, so a utility named in a comment under `src/` becomes a rule
+   in the sheet. `scripts/check-classes.mjs` fails a build whose sheet holds a rule for a class no
+   markup writes, which is how such a word is found. This file is the exception: the scan does
+   not read the stylesheet itself. */
+@import "tailwindcss" source("../");
+@import "../generated/icon-font.css";
+
+/* Words the scan finds in CODE that are not classes there, so no rule is generated for them. A
+   word in a comment is reworded instead; these cannot be, because the string is the API.
+     resize   `addEventListener('resize', …)` in `lib/popper.ts`; the utility is `resize: both`.
+   Excluding a word here also stops it working as a utility anywhere, so keep the list to words
+   this app will not want as classes. */
+@source not inline("resize");
+
+/* The mode is a class on the root, `dark` or `light`, set by the pre-paint script and by
+   `stores/theme.ts`. With script off neither is set, and a rule further down paints the ground
+   for the system's scheme. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ── Tokens ────────────────────────────────────────────────────────────────────
+   The template's values with its theme machinery resolved for Porcelain. There, every grey is
+   `oklch(L calc(var(--tint) * k) var(--hue))` so a coloured theme can lean them; Porcelain's tint
+   is 0, so each is the plain grey it computes to, and `--hue` and `--tint` are not declared. */
+:root {
+  /* The dark canvas, named once: `.dark` uses it, and so does the rule further down that paints
+     the ground before any class is set. */
+  --canvas-dark: oklch(0.178 0 0);
+  --canvas: oklch(0.958 0 0);
+  --surface: oklch(0.994 0 0);
+  --raised: var(--surface);
+  --ink: oklch(0.18 0 0);
+  --ink-2: oklch(0.42 0 0);
+  --ink-3: oklch(0.52 0 0);
+  --ink-4: oklch(0.7 0 0);
+  /* Ink at an alpha, so each is right on the canvas and on a card without a second value. */
+  --line: color-mix(in oklab, var(--ink) 7%, transparent);
+  --line-2: color-mix(in oklab, var(--ink) 12%, transparent);
+  --fill: color-mix(in oklab, var(--ink) 5%, transparent);
+  --fill-2: color-mix(in oklab, var(--ink) 9%, transparent);
+  --well: var(--fill);
+  --fail: oklch(0.68 0.2 30);
+  /* A label is read, so it is the hue let down toward the ink until it reads at 4.5:1. */
+  --fail-ink: color-mix(in oklab, var(--fail) 62%, var(--ink));
+  --shadow-contact: 0 1px 1px rgb(0 0 0 / 0.07), 0 3px 5px -2px rgb(0 0 0 / 0.08);
+  --shadow-pop: 0 2px 6px rgb(0 0 0 / 0.05), 0 28px 56px -16px rgb(0 0 0 / 0.24);
+  /* What the materials paint through. In the template the glass finish rewrites these; this app
+     is matte only, so they are the surface and the contact shadow, and the template's `-fx`
+     partners (a `backdrop-filter` of `none`) are not declared. */
+  --card: var(--surface);
+  --card-shadow: var(--shadow-contact);
+  --raised-fill: var(--raised);
+  --raised-shadow: var(--shadow-contact);
+  --pop: var(--surface);
+  color-scheme: light;
+}
+
+/* Dark keeps the order of the heights and turns their lightness round: a surface is LIGHTER than
+   the canvas. A shadow cannot be seen on black, so each elevation opens with a 1px top
+   highlight instead, and the alpha fills are white. */
+.dark {
+  --canvas: var(--canvas-dark);
+  --surface: oklch(0.225 0 0);
+  --raised: oklch(0.3 0 0);
+  --ink: oklch(0.95 0 0);
+  --ink-2: oklch(0.8 0 0);
+  --ink-3: oklch(0.7 0 0);
+  --ink-4: oklch(0.5 0 0);
+  --line: rgb(255 255 255 / 0.08);
+  --line-2: rgb(255 255 255 / 0.14);
+  --fill: rgb(255 255 255 / 0.06);
+  --fill-2: rgb(255 255 255 / 0.11);
+  --well: rgb(0 0 0 / 0.28);
+  --fail: oklch(0.74 0.17 30);
+  --fail-ink: var(--fail);
+  --shadow-contact: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-pop: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 28px 60px -16px rgb(0 0 0 / 0.85);
+  color-scheme: dark;
+}
+
+/* A root with neither `dark` nor `light` (script off, or before the pre-paint script has run):
+   the ground follows the system, which is `auto` with no script. Once either class is set this
+   stops matching, whatever the system says. */
+@media (prefers-color-scheme: dark) {
+  :root:not(.dark, .light) {
+    --canvas: var(--canvas-dark);
+    color-scheme: dark;
+  }
+}
+
+/* The utilities' colours read the tokens, `inline` so the utility carries `var(--ink)` itself and
+   follows the mode, rather than a `--color-*` variable resolved once on the root. Only the ones a
+   class uses are emitted. */
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-ink-4: var(--ink-4);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-fill: var(--fill);
+  --color-fill-2: var(--fill-2);
+  --color-well: var(--well);
+  --color-fail: var(--fail);
+  --color-fail-ink: var(--fail-ink);
+}
+
+@theme {
+  --font-family-display: 'Mona Sans', 'Mona Sans Fallback', 'Mona Sans Fallback Roboto', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --ease-out-quart: cubic-bezier(0.22, 1, 0.36, 1);
+  /* The two container radii: cards and panels. Both grow where the browser draws a squircle,
+     below, because a squircle at the same radius reads as a tighter corner. */
+  --radius-card: 1.5rem;
+  --radius-panel: 1.375rem;
+
+  /* The two entrances, as `animate-*` utilities so their keyframes are emitted only when used.
+     They stand in for the template's `tailwindcss-animate` classes, which this app does not
+     depend on: a menu scales and fades out of its trigger (`origin-trigger`), an expander drops
+     in by 4px. 150ms on the house curve, as there. */
+  --animate-pop: pop 150ms var(--ease-out-quart);
+  --animate-drop: drop 150ms var(--ease-out-quart);
+  @keyframes pop {
+    from { opacity: 0; scale: 0.95; }
+  }
+  @keyframes drop {
+    from { opacity: 0; translate: 0 -0.25rem; }
+  }
+}
+
+@media (width >= 48rem) {
+  :root { --radius-card: 1.75rem; }
+}
+@supports (corner-shape: squircle) {
+  :root { --radius-card: 1.875rem; --radius-panel: 1.75rem; }
+  @media (width >= 48rem) {
+    :root { --radius-card: 2.25rem; }
+  }
+}
+
+/* The text face, imported from `src/` so the bundler names the file by its content. The system
+   stack after it is for the scripts the cut does not carry (CJK). */
+@font-face {
+  font-family: 'Mona Sans';
+  font-style: normal;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url('../assets/fonts/sans.woff2') format('woff2');
+}
+
+/*
+ * What stands for Mona Sans until its file is in: a face already on the reader's machine, given
+ * Mona Sans's vertical metrics and scaled to its widths, second in the stack. Words drawn before
+ * the font arrives then stand where Mona Sans will put them (a line's box is the font's ascent
+ * plus its descent) and break where it will, and nothing is fetched for it. The numbers and how
+ * to measure them are in the template's stylesheet, above the same rules: keep the two in step.
+ */
+@font-face {
+  font-family: 'Mona Sans Fallback';
+  font-style: normal;
+  font-weight: 200 449;
+  src: local('Arial'), local('ArialMT'), local('Helvetica'), local('Liberation Sans'), local('LiberationSans'), local('Arimo'), local('Nimbus Sans'), local('NimbusSans-Regular');
+  size-adjust: 104%;
+  ascent-override: 104.81%;
+  descent-override: 30.77%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Mona Sans Fallback';
+  font-style: normal;
+  font-weight: 450 549;
+  src: local('Arial Bold'), local('Arial-BoldMT'), local('Helvetica Bold'), local('Helvetica-Bold'), local('Liberation Sans Bold'), local('LiberationSans-Bold'), local('Arimo Bold'), local('Nimbus Sans Bold'), local('NimbusSans-Bold');
+  size-adjust: 98.8%;
+  ascent-override: 110.32%;
+  descent-override: 32.39%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Mona Sans Fallback';
+  font-style: normal;
+  font-weight: 550 649;
+  src: local('Arial Bold'), local('Arial-BoldMT'), local('Helvetica Bold'), local('Helvetica-Bold'), local('Liberation Sans Bold'), local('LiberationSans-Bold'), local('Arimo Bold'), local('Nimbus Sans Bold'), local('NimbusSans-Bold');
+  size-adjust: 100.6%;
+  ascent-override: 108.35%;
+  descent-override: 31.81%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Mona Sans Fallback';
+  font-style: normal;
+  font-weight: 650 900;
+  src: local('Arial Bold'), local('Arial-BoldMT'), local('Helvetica Bold'), local('Helvetica-Bold'), local('Liberation Sans Bold'), local('LiberationSans-Bold'), local('Arimo Bold'), local('Nimbus Sans Bold'), local('NimbusSans-Bold');
+  size-adjust: 102%;
+  ascent-override: 106.86%;
+  descent-override: 31.37%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Mona Sans Fallback Roboto';
+  font-style: normal;
+  font-weight: 200 549;
+  src: local('Roboto'), local('Roboto-Regular');
+  ascent-override: 109%;
+  descent-override: 32%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Mona Sans Fallback Roboto';
+  font-style: normal;
+  font-weight: 550 900;
+  src: local('Roboto Bold'), local('Roboto-Bold');
+  ascent-override: 109%;
+  descent-override: 32%;
+  line-gap-override: 0%;
+}
+
+@layer base {
+  /* The root paints the canvas: a page has no background of its own. */
+  html {
+    background-color: var(--canvas);
+    color: var(--ink);
+    scrollbar-color: var(--line-2) transparent;
+  }
+  body {
+    font-family: var(--font-family-display);
+    -webkit-font-smoothing: antialiased;
+  }
+  /* One focus ring everywhere: 2px of ink, 2px off the control. In the base layer so a utility
+     can take it away where a wrapper owns the ring instead. */
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+}
+
+/* ── Materials ─────────────────────────────────────────────────────────────────
+   The template's four heights that this app draws. `docs/design-language/surfaces.md` says which
+   is for what. */
+
+/* Content: a card on the canvas. No border, and a shadow on its bottom edge only. */
+@utility surface-card {
+  background-color: var(--card);
+  box-shadow: var(--card-shadow);
+}
+/* A recess in a surface: a track, a tray of alternatives. */
+@utility surface-well {
+  background-color: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+/* The one thing chosen, inside a well. */
+@utility surface-raised {
+  background-color: var(--raised-fill);
+  box-shadow: var(--raised-shadow);
+}
+/* The top layer: a menu. Opaque, because it is a decision and not a tool over the work. The
+   hairline is the shadow's first layer, not a border, so the box is the size its classes say. */
+@utility surface-pop {
+  background-color: var(--pop);
+  box-shadow: 0 0 0 1px var(--line), var(--shadow-pop);
+}
+
+/* The corner where the browser can draw a squircle. Never on a pill. */
+@utility squircle {
+  @supports (corner-shape: squircle) {
+    corner-shape: squircle;
+  }
+}
+
+/* ── The launch ───────────────────────────────────────────────────────────────
+   The document carries one skeleton of each shape (`Document.tsx`) and shows none; the in-page
+   script names the address's on the root before the markup is parsed (`lib/launch.ts`), and this
+   shows the one named. By id and attribute: the launch is in the document, where no class of
+   its own could be written. One selector per shape in `SKELETONS`. */
+#launch [data-skeleton] {
+  display: none;
+}
+:root[data-skeleton='text'] #launch [data-skeleton='text'],
+:root[data-skeleton='rows'] #launch [data-skeleton='rows'],
+:root[data-skeleton='cards'] #launch [data-skeleton='cards'] {
+  display: block;
+}
+
+/* ── The skeleton's plates ────────────────────────────────────────────────────
+   What `components/ui/Skeleton.tsx` paints its shapes with: one element per plate, its rows,
+   card lines or heading drawn by gradients. The template's rules (`skel-*` in its sheet, with
+   its reasons), as utilities, with Porcelain's primary written as the ink it is. */
+@utility skel-sheen {
+  position: relative;
+  overflow: hidden;
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.5), transparent);
+    translate: -100% 0;
+    animation: skel-sheen 1.5s linear infinite;
+  }
+  :where(.dark) &::after {
+    background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.07), transparent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &::after {
+      animation: none;
+    }
+  }
+}
+@keyframes skel-sheen {
+  to {
+    translate: 100% 0;
+  }
+}
+@utility skel-card {
+  background-image:
+    linear-gradient(rgba(0, 0, 0, 0.1) 0 0),
+    linear-gradient(rgba(0, 0, 0, 0.07) 0 0),
+    linear-gradient(rgba(0, 0, 0, 0.07) 0 0),
+    linear-gradient(color-mix(in oklab, var(--ink) 16%, transparent) 0 0);
+  background-repeat: no-repeat;
+  background-size: 46% 14px, 88% 9px, 62% 9px, 64px 20px;
+  background-position: 20px 22px, 20px 52px, 20px 72px, 20px 100px;
+  :where(.dark) & {
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.13) 0 0),
+      linear-gradient(rgba(255, 255, 255, 0.09) 0 0),
+      linear-gradient(rgba(255, 255, 255, 0.09) 0 0),
+      linear-gradient(color-mix(in oklab, var(--ink) 22%, transparent) 0 0);
+  }
+}
+@utility skel-rows {
+  background-image:
+    linear-gradient(transparent 20px, rgba(0, 0, 0, 0.09) 20px 32px, transparent 32px),
+    linear-gradient(transparent 20px, rgba(0, 0, 0, 0.06) 20px 32px, transparent 32px),
+    linear-gradient(transparent 20px, rgba(0, 0, 0, 0.055) 20px 32px, transparent 32px),
+    linear-gradient(transparent 51px, rgba(0, 0, 0, 0.05) 51px);
+  background-repeat: repeat-y;
+  background-size: 30% 52px, 16% 52px, 12% 52px, 100% 52px;
+  background-position: 20px 0, 44% 0, 68% 0, 0 0;
+  :where(.dark) & {
+    background-image:
+      linear-gradient(transparent 20px, rgba(255, 255, 255, 0.11) 20px 32px, transparent 32px),
+      linear-gradient(transparent 20px, rgba(255, 255, 255, 0.08) 20px 32px, transparent 32px),
+      linear-gradient(transparent 20px, rgba(255, 255, 255, 0.07) 20px 32px, transparent 32px),
+      linear-gradient(transparent 51px, rgba(255, 255, 255, 0.07) 51px);
+  }
+}
+@utility skel-heading {
+  background-image:
+    linear-gradient(rgba(0, 0, 0, 0.1) 0 0),
+    linear-gradient(rgba(0, 0, 0, 0.06) 0 0),
+    linear-gradient(rgba(0, 0, 0, 0.06) 0 0);
+  background-repeat: no-repeat;
+  background-size: 180px 16px, min(70ch, 100%) 10px, min(46ch, 66%) 10px;
+  background-position: 0 2px, 0 30px, 0 50px;
+  :where(.dark) & {
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.13) 0 0),
+      linear-gradient(rgba(255, 255, 255, 0.08) 0 0),
+      linear-gradient(rgba(255, 255, 255, 0.08) 0 0);
+  }
+}
+/* ── A control with a request in flight ───────────────────────────────────────
+   On a button that can send a request (`Button`, the avatar): while it carries
+   `aria-busy="true"` a sweep crosses it, in its own text colour so it shows on any face in both
+   modes, and it takes no press. Not by `disabled`: a disabled element cannot hold focus. */
+@utility busy {
+  &[aria-busy='true'] {
+    position: relative;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  &[aria-busy='true']::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(90deg, transparent, currentColor, transparent);
+    opacity: 0.18;
+    translate: -100% 0;
+    animation: skel-sheen 1.5s linear infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &[aria-busy='true']::after {
+      animation: none;
+    }
+  }
+}
+
+/* A floating panel grows out of its trigger: `lib/popper.ts` publishes the trigger's centre in
+   the panel's own box under Kobalte's name, which the template's sheet consumes as well. */
+@utility origin-trigger {
+  transform-origin: var(--kb-popper-content-transform-origin, center);
+  will-change: transform, opacity;
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* The press: a wide control takes 2%, a small circle 6%. Near-instant in (60ms), settling out
+   (160ms), which is how a real button behaves. The property LIST includes the colours, so a row
+   needs no second transition utility beside it. Reduced motion keeps the acknowledgement and
+   drops the travel. */
+@utility press {
+  transition-property: transform, color, background-color, border-color, box-shadow, opacity;
+  transition-duration: 160ms;
+  transition-timing-function: var(--ease-out-quart);
+  &:active {
+    transition-duration: 60ms;
+  }
+  &:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: opacity 100ms linear;
+    &:active:not(:disabled) {
+      transform: none;
+      opacity: 0.7;
+    }
+  }
+}
+@utility press-sm {
+  transition-property: transform, color, background-color, border-color, box-shadow, opacity;
+  transition-duration: 160ms;
+  transition-timing-function: var(--ease-out-quart);
+  &:active {
+    transition-duration: 60ms;
+  }
+  &:active:not(:disabled) {
+    transform: scale(0.94);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: opacity 100ms linear;
+    &:active:not(:disabled) {
+      transform: none;
+      opacity: 0.7;
+    }
+  }
+}
+
+/* The icon face. The glyph's name is its text, turned into one glyph by the `liga` feature; the
+   font is cut to wght 400 with no FILL axis, so the settings pin what the cut carries. */
+@utility material-symbols-outlined {
+  font-family: 'Material Symbols Outlined', sans-serif;
+  font-weight: normal;
+  font-style: normal;
+  font-size: 24px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  direction: ltr;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: 'liga';
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}

@@ -1,0 +1,108 @@
+syntax = "proto3";
+
+package agentbox.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/aws300/agentbox/backend/pkg/pb/agentbox/v1;agentboxv1";
+
+// ViewService is the internal side of Live View. It is served on the internal listener
+// only (mutual TLS, not routed by the public gateway) and is called by the view page's
+// backend with the access token of the signed-in user, after the user confirmed on the
+// page. It is the only API that returns a Live View address, and its responses must never
+// reach a model, a log or a trace.
+service ViewService {
+  // GetLiveViewRequest describes a pending view request so the page can ask for
+  // confirmation. It consumes nothing.
+  rpc GetLiveViewRequest(GetLiveViewRequestRequest) returns (GetLiveViewRequestResponse);
+
+  // RedeemLiveView consumes the view request and returns a short-lived presigned Live View
+  // address. The caller must be the user of the principal that requested the view; anyone
+  // else, a workload, or a spent or expired reference answers NOT_FOUND.
+  rpc RedeemLiveView(RedeemLiveViewRequest) returns (RedeemLiveViewResponse);
+
+  // SetBrowserControl hands the browser to the human (CDP connections are refused and the
+  // automation stream is paused) or back to the agent. Only the user, through the view
+  // page, may call it.
+  rpc SetBrowserControl(SetBrowserControlRequest) returns (SetBrowserControlResponse);
+
+  // Heartbeat says that the view page holding this control handle is still open. The page
+  // sends one about every 25 seconds while it shows the browser. It counts as activity on
+  // the browser, keeps the handle valid, and keeps the browser with a human who took it
+  // over: without a heartbeat for 90 seconds, control returns to the agent. It answers
+  // who drives the browser now, so the page can show it. Same caller rule as
+  // SetBrowserControl; anyone else, or an expired handle, answers NOT_FOUND.
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+}
+
+message GetLiveViewRequestRequest {
+  string ref = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+}
+
+message GetLiveViewRequestResponse {
+  // Name and environment of the browser, for the confirmation text.
+  string browser_name = 1;
+  string environment = 2;
+  google.protobuf.Timestamp expire_time = 3;
+}
+
+message RedeemLiveViewRequest {
+  string ref = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+}
+
+message RedeemLiveViewResponse {
+  // Presigned AWS DCV address. A bearer capability.
+  string live_view_url = 1;
+  google.protobuf.Timestamp expire_time = 2;
+  int32 viewport_width = 3;
+  int32 viewport_height = 4;
+  // Opaque handle for SetBrowserControl and Heartbeat. Valid for ten minutes after its
+  // last use, so for as long as the page sends heartbeats.
+  string control_handle = 5;
+}
+
+// ViewControl is who drives the browser. Mirrors agentbox.v1.BrowserControl.
+enum ViewControl {
+  VIEW_CONTROL_UNSPECIFIED = 0;
+  VIEW_CONTROL_AGENT = 1;
+  VIEW_CONTROL_HUMAN = 2;
+}
+
+message SetBrowserControlRequest {
+  string control_handle = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+  ViewControl control = 2 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+}
+
+message SetBrowserControlResponse {
+  ViewControl control = 1;
+}
+
+message HeartbeatRequest {
+  string control_handle = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+}
+
+message HeartbeatResponse {
+  // Who drives the browser now. Unset when the browser has ended.
+  ViewControl control = 1;
+  // The browser is no longer running (stopped, idle or past its lifetime). The page stops
+  // sending heartbeats.
+  bool ended = 2;
+  // The latest moment the browser ends, whatever is done with it. Unset when it has ended.
+  google.protobuf.Timestamp expire_time = 3;
+}

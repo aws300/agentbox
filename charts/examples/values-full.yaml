@@ -1,0 +1,235 @@
+# A production-shaped deployment: three replicas on ElastiCache, the sandbox domain on its own
+# Gateway listener, the internal mTLS listener and the Live View page, a custom Runtime
+# environment, a toolset, a managed agent and the playground. Every account id, hostname and ARN
+# is an example.
+global:
+  gateway: eg
+  gatewayNamespace: envoy-gateway-system
+  envoyGateway: true
+
+agentbox:
+  image:
+    backend: 111122223333.dkr.ecr.us-west-2.amazonaws.com/agentbox:backend-0.1.0
+    viewerBackend: 111122223333.dkr.ecr.us-west-2.amazonaws.com/agentbox:viewer-backend-0.1.0
+    viewerFrontend: 111122223333.dkr.ecr.us-west-2.amazonaws.com/agentbox:viewer-frontend-0.1.0
+    playgroundBackend: 111122223333.dkr.ecr.us-west-2.amazonaws.com/agentbox:playground-backend-0.1.0
+    playgroundFrontend: 111122223333.dkr.ecr.us-west-2.amazonaws.com/agentbox:playground-frontend-0.1.0
+  host: agentbox.example.com
+  hostAliases: [d111111abcdef8.cloudfront.net]
+
+  sandbox:
+    domain: example-sandbox.net
+    gateway: eg-sandbox
+    gatewayNamespace: envoy-gateway-system
+    sectionName: https-wildcard
+
+  irsaRoleArn: arn:aws:iam::111122223333:role/agentbox-pod
+  replicas: 3
+  redis:
+    # ElastiCache for Valkey, in-transit encryption and AUTH on, noeviction.
+    dsn: rediss://:example-auth-token@master.agentbox.abc123.usw2.cache.amazonaws.com:6379
+
+  serverConfig:
+    log:
+      level: info
+
+  internal:
+    enabled: true
+    port: 8443
+    # cert-manager Certificate secretName (tls.crt, tls.key, ca.crt).
+    tlsSecretName: agentbox-internal-tls
+    allowedClientNames: [agentbox-viewer]
+
+  config:
+    server:
+      mcp:
+        protocol_versions: ["2026-07-28", "2025-11-25"]
+    issuers:
+      - name: corp
+        issuer: https://auth.example.com
+        discovery: https://auth.example.com/.well-known/openid-configuration
+        audience: https://agentbox.example.com
+        algorithms: [RS256, ES256]
+        max_token_ttl: 1h
+        access_token: {absent: [at_hash, cnf.jkt]}
+        partition: [project_id]
+        owner: {subject: sub, actor: act.sub}
+        principal_kinds:
+          user: {absent: [act, workload]}
+          delegated: {equals: {act.kind: agent}, required: [act.sub], absent: [workload]}
+          workload: {required: [workload.iss, workload.sub, workload.idp], absent: [act]}
+        attributes:
+          dept: {claim: departments, type: string_set}
+        aws_tags: {Project: project_id}
+        quota_key: [project_id]
+        audit_tags: [dept]
+    policy:
+      inline: |
+        @id("tools-for-engineering")
+        permit (principal, action in [Action::"box:create", Action::"box:stop", Action::"box:exec",
+                                      Action::"box:files", Action::"box:shell", Action::"box:port"],
+                resource == Environment::"tools")
+        when { principal.hasTag("dept") && principal.getTag("dept").contains("engineering") };
+
+        // The playground's Blender scenario.
+        @id("blender")
+        permit (principal, action in [Action::"box:create", Action::"box:stop", Action::"box:exec",
+                                      Action::"box:files"],
+                resource == Environment::"blender");
+    relay:
+      kms_key_id: arn:aws:kms:us-west-2:111122223333:key/00000000-0000-0000-0000-000000000000
+      # Only during a rotation of kms_key_id (deploy/README.md, "Rotating the relay key").
+      additional_kms_key_ids: []
+      algorithm: RS256
+      max_ttl: 5m
+    aws:
+      region: us-west-2
+      credential_mode: web_identity
+      data_plane_role_arn: arn:aws:iam::111122223333:role/agentbox-data-plane
+      maintenance_role_arn: arn:aws:iam::111122223333:role/agentbox-maintenance
+      session_duration: 15m
+    environments:
+      - name: code
+        backend: code_interpreter
+        version: "1"
+        description: Python, JavaScript/TypeScript and shell. No network access.
+        code_interpreter: {identifier: aws.codeinterpreter.v1}
+        max_session_ttl: 8h
+        default_idle_timeout: 15m
+      - name: browser
+        backend: browser
+        version: "1"
+        browser:
+          identifier: aws.browser.v1
+          viewport_width: 1280
+          viewport_height: 800
+          live_view_ttl: 60s
+        max_session_ttl: 1h
+      - name: tools
+        backend: runtime
+        version: "1"
+        description: Custom image with git and ffmpeg.
+        runtime:
+          arn: arn:aws:bedrock-agentcore:us-west-2:111122223333:runtime/agentbox_tools-abc123
+          qualifier: DEFAULT
+          auth: iam
+          daemon: command
+        max_session_ttl: 8h
+      # The playground's Blender scenario (playground.scenarios.blenderEnvironment).
+      - name: blender
+        backend: runtime
+        version: "1"
+        description: Blender, headless.
+        runtime:
+          arn: arn:aws:bedrock-agentcore:us-west-2:111122223333:runtime/agentbox_blender-ghi789
+          qualifier: DEFAULT
+          auth: iam
+          daemon: command
+        max_session_ttl: 2h
+      # The base image of images/base with its boxd daemon: the target of the E2B layer.
+      - name: e2b-base
+        backend: runtime
+        version: "1"
+        description: E2B-compatible sandbox (images/base).
+        runtime:
+          arn: arn:aws:bedrock-agentcore:us-west-2:111122223333:runtime/agentbox_base-def456
+          qualifier: DEFAULT
+          daemon: boxd
+          daemon_port: 49983
+          allowed_ports: [49983, 3000, 8000]
+          ports: [3000, 8000]
+        max_session_ttl: 1h
+    search:
+      enabled: true
+      exclude_domains: [example-internal.com]
+    toolsets:
+      - name: crm
+        description: CRM lookups.
+        url: https://crm-gateway-abc123.gateway.bedrock-agentcore.us-west-2.amazonaws.com/mcp
+        audience: crm-gateway
+    agents:
+      - name: researcher
+        description: Researches a topic and writes a summary.
+        harness_arn: arn:aws:bedrock-agentcore:us-west-2:111122223333:harness/researcher-abc123
+        auth: jwt
+        audience: researcher-harness
+    quotas:
+      max_boxes: 50
+      max_browsers: 10
+      search_per_second: 5
+      search_burst: 10
+      agent_per_minute: 30
+      name_retention: 10m
+      create_wait: 20s
+    e2b:
+      enabled: true
+      envd_version: "0.5.7"   # what boxd 0.3.0 of images/base serves
+      issuers: [corp]
+      templates:
+        base: e2b-base
+
+  resources:
+    requests: {cpu: 250m, memory: 256Mi}
+    limits: {cpu: "2", memory: 1Gi}
+
+  nodeSelector:
+    kubernetes.io/arch: arm64
+
+  observability:
+    traces:
+      otlpEndpoint: otel-collector.observability.svc.cluster.local:4317
+      samplingRatio: "0.2"
+    dashboards:
+      enabled: true
+
+viewer:
+  enabled: true
+  host: view.agentbox.example.com
+  replicas: 2
+  oidc:
+    dsn: "oidc://agentbox-viewer:example-client-secret@auth.example.com?scope=openid%20profile%20browser:view&azp=agentbox-viewer"
+  cookieKey:
+    # Secret with COOKIE_KEY (openssl rand -base64 32) and optionally COOKIE_KEY_PREVIOUS.
+    existingSecret: agentbox-viewer-cookie
+  clientTlsSecretName: agentbox-viewer-client-tls
+  backend:
+    redisDsn: rediss://:example-auth-token@master.agentbox.abc123.usw2.cache.amazonaws.com:6379
+    rateLimit:
+      default: {rate: 600/m, burst: 120}
+      rules:
+        - {match: "/auth.v1.AuthService/*", rate: 120/m, burst: 60, key: ip}
+        - {match: "/viewer.v1.ViewerService/*", rate: 120/m, burst: 30}
+      # The networks of the Gateway pods.
+      trustedProxies: ["10.0.0.0/16"]
+  frontend:
+    dcvSdk:
+      # The operator's own image with the DCV Web Client SDK's dcvjs-esm contents.
+      image: 111122223333.dkr.ecr.us-west-2.amazonaws.com/dcv-web-sdk:1.9
+      imagePath: /dcvjs-esm
+
+playground:
+  enabled: true
+  host: play.agentbox.example.com
+  # A role that may invoke the Bedrock model, and nothing else.
+  irsaRoleArn: arn:aws:iam::111122223333:role/agentbox-playground
+  oidc:
+    # Secret with the key APP_DEPENDENCIES_AUTH:
+    #   oidc://agentbox-playground:<client secret>@auth.example.com?scope=openid%20profile%20email%20user
+    existingSecret: agentbox-playground
+  agentSecret:
+    # The same Secret, key PLAYGROUND_AGENT_SECRET.
+    existingSecret: agentbox-playground
+  cookieKey:
+    # Secret with COOKIE_KEY (openssl rand -base64 32).
+    existingSecret: agentbox-playground-cookie
+  delegation:
+    agentId: agentbox-playground-agent
+  agent:
+    model: us.anthropic.claude-sonnet-5
+  backend:
+    rateLimit:
+      default: {rate: 1200/m, burst: 300}
+      rules:
+        - {match: "/auth.v1.AuthService/*", rate: 120/m, burst: 60, key: ip}
+        - {match: "/playground.v1.PlaygroundService/Chat", rate: 20/m, burst: 5}
+      trustedProxies: ["10.0.0.0/16"]

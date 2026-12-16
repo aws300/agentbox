@@ -1,0 +1,66 @@
+# Configuration of the viewer backend. README.md (one level up from backend/) explains each
+# block; this file is a local-development example and holds no secret.
+apis:
+  httpAddr: "[::]:8080"     # Connect, gRPC-Web, gRPC (h2c) and REST (/v1/...), /healthz, /readyz
+  grpcAddr: "[::]:8081"     # native gRPC, grpc.health.v1. Carries no session: views refuse here.
+  metricsAddr: "[::]:9090"  # Prometheus /metrics
+
+  # gRPC server reflection (v1 and v1alpha) on both ports, behind authentication.
+  reflection: false
+
+  # Rate limits per caller. No trustedProxies here: a local run is reached directly, so the
+  # client IP is the connection's peer. Behind a gateway it must be set.
+  rateLimit:
+    default: {rate: 600/m, burst: 120}
+    rules:
+      - {match: "/auth.v1.AuthService/*", rate: 120/m, burst: 60, key: ip}
+      - {match: "/viewer.v1.ViewerService/*", rate: 120/m, burst: 30}
+
+  # Server-side deadline of unary calls.
+  timeouts:
+    default: 10s
+
+  # Never set `logBody: true`: the backend refuses to start with it, because the access log
+  # would then record the Live View address.
+
+# Optional: debug, info (default), warn or error.
+log:
+  level: info
+
+# How agentbox is reached and what it is called in access tokens.
+agentbox:
+  # Address of agentbox's INTERNAL listener (agentbox: server.internal.addr). https only.
+  # Empty: every view method answers UNAVAILABLE.
+  #   url: "https://agentbox-internal.agentbox.svc.cluster.local:8443"
+  url: ""
+  # agentbox's API identifier: the audience of the access tokens it accepts (agentbox:
+  # server.public_url, or the `audience` of its issuer entry). Named as the RFC 8707
+  # `resource` on every sign-in, and required of every session token. Required when
+  # dependencies.auth is set.
+  #   resource: "https://agentbox.example.com"
+  resource: ""
+  # grpc (default) or connect.
+  protocol: grpc
+  # Mutual TLS: the viewer's client certificate, and the CA of the listener's certificate.
+  tls:
+    certFile: ""    # e.g. /etc/agentbox-viewer/tls/tls.crt
+    keyFile: ""     # e.g. /etc/agentbox-viewer/tls/tls.key
+    caFile: ""      # e.g. /etc/agentbox-viewer/tls/ca.crt
+    serverName: ""  # only when the certificate's name differs from the host of `url`
+
+dependencies:
+  # The viewer's own OIDC client at your authorization server:
+  #
+  #   oidc://<client id>:<client secret, may be empty>@<issuer host>[/<path>]?scope=<scopes>
+  #
+  # The scopes must include what agentbox requires to view a browser, `browser:view`, and
+  # usually `openid profile`. Any other query parameter is a claim rule a session token must
+  # satisfy, for example &azp=<client id>.
+  #
+  # REPLACE THIS PLACEHOLDER. Empty or absent: nobody can sign in and every view is refused;
+  # the viewer has no guest mode. A real client secret belongs in a Secret-delivered config.
+  #   auth: "oidc://REPLACE_WITH_VIEWER_CLIENT_ID:@auth.example.com?scope=openid%20profile%20browser:view"
+  auth: ""
+  # Empty or absent: rate-limit buckets are kept in process memory (per replica).
+  #   redis: "redis://localhost:6379"
+  redis: ""

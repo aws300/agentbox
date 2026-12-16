@@ -1,0 +1,15 @@
+apiVersion: v2
+name: agentbox
+description: >-
+  agentbox: Amazon Bedrock AgentCore Code Interpreter, Runtime, Browser, Web Search, Gateway and
+  Harness behind one service, for any agent over MCP, HTTP, A2A and WebSocket.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.27.0-0"
+keywords:
+  - agentcore
+  - bedrock
+  - mcp
+  - sandbox
+  - browser

@@ -1,0 +1,204 @@
+ 
+ E2B SDK connection parameters and language support - Agent Sandbox - Alibaba Cloud Documentation Center
+ -->
+Document Center
+ All Products
+Search
+ Document Center 
+ Agent Sandbox 
+ Flash Edition 
+ Developer Reference 
+ E2B SDK connection parameters and language support 
+all-products-head 
+ This Product 
+ This Product
+ All Products
+ Agent Sandbox:E2B SDK connection parameters and language support 
+Document Center
+ Agent Sandbox:E2B SDK connection parameters and language support
+Last Updated:Dec 11, 2026
+ To connect to Agent Sandbox Flash Edition with an E2B-compatible SDK, use an API key created in the Agent Sandbox console. Set the API URL and sandbox domain to the region hosting your service. The Team bound to the key must have permission to use the target template and sandbox.
+ Connection configuration
+ When you connect with the E2B SDK or the E2B command-line interface (CLI), you must configure at least the API key, the API URL, and the sandbox domain.
+ export E2B_API_KEY="<YOUR-API-KEY>"
+export E2B_API_URL="https://api.<region>.sandbox.aliyuncs.com"
+export E2B_DOMAIN="<region>.sandbox.aliyuncs.com" 
+ Replace <region> with the region that hosts the service. For the complete and latest list of supported regions, see the Flash Edition list in Supported regions of Agent Sandbox . The API URL contains https:// , whereas the sandbox domain contains only the domain part. The E2B CLI uses the same three settings: the API key, the API URL, and the sandbox domain. An application can read the credentials from environment variables and pass them to the SDK, which prevents the API key from being written into code or logs.
+ API keys are created and managed in the Agent Sandbox console. For the procedure, see Create an API Key . Do not manage API keys through the E2B SDK.
+ The following table describes the common connection parameters of the Python and TypeScript SDKs.
+ Purpose 
+ Python 
+ TypeScript 
+ API key
+ api_key 
+ apiKey 
+ API URL
+ api_url 
+ apiUrl 
+ Sandbox domain
+ domain 
+ domain 
+ Template specified at creation
+ Sandbox.create(template=...) 
+ Sandbox.create(template, options) 
+ Sandbox lifetime
+ timeout , expressed in seconds
+ timeoutMs , expressed in milliseconds
+ Environment variables injected at creation
+ envs 
+ envs 
+ Business metadata of the sandbox
+ metadata 
+ metadata 
+ Configure the sandbox lifetime, the execution timeout of a single command, and the client request timeout separately. Field names and units depend on the SDK version and the method signature that you use. For the full capability boundary, see E2B compatibility .
+ Select an SDK
+ Python and TypeScript : Use the E2B SDK, which is the recommended option. Install e2b==2.51.0 for Python and e2b@2.51.0 for TypeScript. For the code interpreter, use e2b-code-interpreter and @e2b/code-interpreter respectively. For their versions, runtimes, and examples, see Use Agent Sandbox Flash Edition with the SDK .
+ Java and Go : Use the E2B-compatible SDKs that the Alibaba Cloud Function Compute team maintains. For integration details, see the following Java SDK and Go SDK sections.
+ Resource management such as Team, Template, Volume, and Quota : Use the Alibaba Cloud native SDK, Alibaba Cloud credentials (an AccessKey pair or a temporary credential from Security Token Service (STS)), and the corresponding endpoint. For details, see Alibaba Cloud SDK and API guide .
+ Python SDK
+ Example of connecting with the Python SDK:
+ import os
+from e2b_code_interpreter import Sandbox
+sandbox = Sandbox.create(
+ template="code-interpreter-v1",
+ api_key=os.environ["E2B_API_KEY"],
+ api_url=os.environ["E2B_API_URL"],
+ domain=os.environ["E2B_DOMAIN"],
+ metadata={"task_id": "task-001"},
+ envs={"TASK_ID": "task-001"},
+)
+try:
+ result = sandbox.commands.run("python3 -c \"print('hello from sandbox')\"")
+ print(result.stdout.strip())
+finally:
+ sandbox.kill() 
+ TypeScript SDK
+ Example of connecting with the TypeScript SDK:
+ import { Sandbox } from "@e2b/code-interpreter";
+const sandbox = await Sandbox.create("code-interpreter-v1", {
+ apiKey: process.env.E2B_API_KEY,
+ apiUrl: process.env.E2B_API_URL,
+ domain: process.env.E2B_DOMAIN,
+ timeoutMs: 10 * 60 * 1000,
+ metadata: { task_id: "task-001" },
+ envs: { TASK_ID: "task-001" },
+});
+try {
+ const result = await sandbox.commands.run("python3 -c \"print('hello from sandbox')\"");
+ console.log(result.stdout.trim());
+} finally {
+ await sandbox.kill();
+} 
+ Java SDK
+ Install the SDK
+ The Java SDK is provided as source code and is not published to Maven Central or other public Maven repositories. Prepare the Java Development Kit (JDK) and Maven before you build. For the verified build combinations, see the following table. The following example checks out the source commit of the Java E2B-compatible SDK that corresponds to version 3.0.7 , and builds it into your local Maven repository. The repository has no published tags. Pin the commit verified in this example so that later changes to the default branch do not make the example inaccurate.
+ JDK version 
+ Maven version 
+ Build result 
+ Java 8 (1.8.0_514)
+ 3.9.11
+ Built with the commands in the following example. 3.0.7 is installed successfully.
+ Java 17 (17.0.21.0.2)
+ 3.10.0
+ Built with the commands in the following example. 3.0.7 is installed successfully.
+ Java 21 (21.0.13.1)
+ 3.10.0
+ Built with the commands in the following example. 3.0.7 is installed successfully.
+ Java 25 (25.0.5.1) and Java 27 (27.0.1.0.2)
+ 3.10.0
+ A direct build fails with TypeTag :: UNKNOWN . Specify the Lombok version, as shown in the following example.
+ Each combination in the preceding table is built from an empty local Maven repository, and the build commands skip tests. Lombok 1.18.32, on which the SDK depends, fails to compile on Java 25 and Java 27 because the TypeTag.UNKNOWN field cannot be found when the annotation processor is initialized. Upgrade Lombok to 1.18.48 before you build.
+ git clone https://github.com/aliyun-fc/e2b-java-sdk.git
+cd e2b-java-sdk
+git checkout --detach 89f9b6b4e967a186f9146e02c6859affcf553ff8
+mvn clean install -DskipTests 
+ If you use Java 25 or Java 27, replace the last command with the following command.
+ mvn clean install -DskipTests -Dlombok.version=1.18.48 
+ Add the dependency to the dependencies section of the pom.xml file in your application project. The dependency version must be the same as the artifact that you installed locally. Otherwise, the build fails because the dependency cannot be found.
+ <dependency>
+ <groupId>com.alibaba.serverless</groupId>
+ <artifactId>e2b-java-sdk</artifactId>
+ <version>3.0.7</version>
+</dependency> 
+ If you use Gradle, enable the local Maven repository in build.gradle first, and then add the same dependency.
+ repositories {
+ mavenLocal()
+ mavenCentral()
+}
+dependencies {
+ implementation 'com.alibaba.serverless:e2b-java-sdk:3.0.7'
+} 
+ Initialize the connection and create a sandbox
+ Run the application in a terminal where the connection variables are configured. The following example initializes the connection with ConnectionConfig , creates a sandbox, and then runs a command. Save the code as src/main/java/Quickstart.java in your application project.
+ import dev.e2b.sdk.Sandbox;
+import dev.e2b.sdk.client.ConnectionConfig;
+import dev.e2b.sdk.model.CommandResult;
+public class Quickstart {
+ public static void main(String[] args) throws Exception {
+ ConnectionConfig connection = ConnectionConfig.builder()
+ .apiKey(System.getenv("E2B_API_KEY"))
+ .apiUrl(System.getenv("E2B_API_URL"))
+ .domain(System.getenv("E2B_DOMAIN"))
+ .build();
+ try (Sandbox sandbox = Sandbox.create("code-interpreter-v1", connection)) {
+ CommandResult result = sandbox.getCommands().run("echo hello");
+ System.out.println(result.getStdout().trim());
+ }
+ }
+} 
+ Run Quickstart.main in an IDE, or run it with Maven in your application project.
+ mvn compile exec:java -Dexec.mainClass=Quickstart 
+ The expected output is hello . Sandbox implements AutoCloseable , so the sandbox instance is released when the try block exits.
+ Go SDK
+ Install the SDK
+ Use Go 1.22 or later. In your application project directory, run go get to add the Go SDK that the Alibaba Cloud Function Compute team maintains. If the project already has a go.mod file, skip the initialization step. The following example pins the Go module version for reproducibility.
+ go mod init myapp
+go get github.com/aliyun-fc/e2b-go-sdk@v0.0.0-20260902102031-b539ebd3e79b
+go list -m github.com/aliyun-fc/e2b-go-sdk 
+ Initialize the connection and create a sandbox
+ Save the following code as main.go in your project directory. Configure the client with WithAPIKey , WithAPIURL , and WithDomain . Set the sandbox lifetime with WithTimeout (pass an integer in seconds; 300 means 300 seconds), and the execution timeout of a single command with WithCommandTimeout .
+ package main
+import (
+ "context"
+ "fmt"
+ "log"
+ "os"
+ "strings"
+ "time"
+ e2b "github.com/aliyun-fc/e2b-go-sdk"
+)
+func main() {
+ if err := run(context.Background()); err != nil {
+ log.Fatal(err)
+ }
+}
+func run(ctx context.Context) error {
+ client, err := e2b.NewClient(
+ e2b.WithAPIKey(os.Getenv("E2B_API_KEY")),
+ e2b.WithAPIURL(os.Getenv("E2B_API_URL")),
+ e2b.WithDomain(os.Getenv("E2B_DOMAIN")),
+ )
+ if err != nil {
+ return fmt.Errorf("failed to initialize the client: %w", err)
+ }
+ sandbox, err := client.CreateSandbox(
+ ctx,
+ e2b.WithTemplate("code-interpreter-v1"),
+ e2b.WithTimeout(300), // Unit: seconds
+ )
+ if err != nil {
+ return fmt.Errorf("failed to create the sandbox: %w", err)
+ }
+ defer sandbox.Kill(context.Background())
+ result, err := sandbox.Commands.Run(ctx, "echo hello", e2b.WithCommandTimeout(60*time.Second))
+ if err != nil {
+ return fmt.Errorf("failed to run the command: %w", err)
+ }
+ fmt.Println(strings.TrimSpace(result.Stdout))
+ return nil
+} 
+ Run the following commands in your project directory. The expected output is hello . After the sandbox is created, the example tries to release the sandbox regardless of whether the command succeeds or fails.
+ go mod tidy
+go run . 
+Thank you! We've received your feedback.
+ 

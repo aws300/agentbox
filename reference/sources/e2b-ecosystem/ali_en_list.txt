@@ -1,0 +1,125 @@
+ 
+ Agent Sandbox Flash Edition E2B compatibility - Agent Sandbox - Alibaba Cloud Documentation Center
+ -->
+Document Center
+ All Products
+Search
+ Document Center 
+ Agent Sandbox 
+ Flash Edition 
+ User Guide 
+ E2B compatibility 
+all-products-head 
+ This Product 
+ This Product
+ All Products
+ Agent Sandbox:E2B compatibility 
+Document Center
+ Agent Sandbox:E2B compatibility
+Last Updated:Dec 08, 2026
+ Existing E2B applications can connect to Agent Sandbox Flash Edition through the E2B SDK, and use the E2B CLI for interactive operations. This topic consolidates the compatibility scope, API behavior differences, and limited capabilities. Other getting-started topics provide only the minimal integration steps. Before you connect, check the API operations, client versions, and templates that your application depends on.
+ Relationship between API, SDK, and CLI
+ The API is the invocation contract provided by the server. The sandbox lifecycle is managed by platform API operations, and command, terminal, and file operations are performed through the execution API of the sandbox.
+ The SDK wraps these API operations as code methods, such as Sandbox.create() , sandbox.commands.run() , and sandbox.files.read() . For the same capability, method names, parameters, and units may differ between languages.
+ The CLI provides command-line entries such as e2b sandbox list and e2b sandbox exec , which are suitable for verifying connections and debugging. For the commands that are covered, see the following sections.
+ Resources such as Team, API Key, Quota, and Volume are managed by Alibaba Cloud native OpenAPI, Alibaba Cloud SDK, or the console. Call each API operation in accordance with its authorization requirements: Alibaba Cloud SDK and API guide .
+ E2B API and SDK compatibility scope
+ API capability 
+ Common E2B SDK entry points 
+ Scope 
+ Sandbox lifecycle
+ create , connect , list , getInfo , isRunning , setTimeout , pause , kill 
+ Create, connect to, query, renew, pause, and terminate a sandbox. Connecting to a paused sandbox triggers a resume. For details, see Pause and Resume .
+ Commands and terminal
+ commands.run/list/connect/sendStdin/kill , pty 
+ Run commands, manage background processes, send standard input, and use an interactive terminal.
+ Files and directories
+ files.read/write/list/exists/getInfo/makeDir/remove/rename/watchDir , uploadUrl , downloadUrl 
+ Read and write files, manage directories, watch directories, and upload or download files. Custom file metadata is supported on the MicroVM runtime when the Sandbox runs envd 0.6.2 or later. For details, see Custom metadata .
+ Code Interpreter
+ runCode , createCodeContext , listCodeContexts , restartCodeContext , removeCodeContext 
+ Supports execution context state, streaming output, and structured results. Charts must be saved as files before they are downloaded.
+ Template
+ Template query, management, and build operations, and Sandbox.create selects a template
+ Built-in templates can be used directly. After a custom template is built, create a sandbox by using the template ID. For the build method, see Build and manage custom templates with code .
+ Create a sandbox from a template tag
+ Sandbox.create("<template-name>:<tag>") 
+ Compatible . Selects the template build that corresponds to the tag.
+ Application port access
+ getHost 
+ Obtains the endpoint of a service that runs in the sandbox. Public access and authentication are enabled based on the network configuration.
+ Egress configuration update on a running sandbox
+ updateNetwork , update_network 
+ Update the master egress switch, allow list, deny list, and outbound request transformation rules. For details, see Network Access Control .
+ The method names in this table are mainly TypeScript examples. The coverage of E2B SDK methods and the version of the underlying HTTP routes are contracts at different levels.
+ updateNetwork replaces the updatable egress configuration in full. Configurations to retain must be submitted again in each update, and an empty object clears the existing allow and deny rules. allowPublicTraffic and maskRequestHost can be specified only when the sandbox is created.
+ API behavior differences
+ E2B API 
+ Agent Sandbox Flash Edition behavior 
+ Create Sandbox
+ The create request does not support deduplication by idempotency key. Repeated submissions may create multiple sandboxes.
+ List Sandbox
+ Filtering sandboxes by template or by time range is not supported yet, and no ascending or descending sort option is provided. The default page size differs from that of E2B.
+ Get Sandbox
+ The response does not currently return pauseMode . For a paused sandbox, this operation does not provide the memory retention state.
+ Connect Sandbox
+ Calling Connect resumes a paused sandbox. The server rejects memory=false , and no reboot branch is currently provided.
+ Create Snapshot
+ Within the same Team, if an available snapshot already uses the same short name and tag, another create request returns a name conflict. Snapshots that have the same short name but different tags can coexist. For details, see Snapshot .
+ E2B CLI compatibility scope
+ Command 
+ Agent Sandbox Flash Edition behavior 
+ e2b sandbox create <template> 
+ Creates a sandbox from the template and opens an interactive terminal. When you exit the terminal, the sandbox created in this session is terminated automatically.
+ e2b sandbox list 
+ Lists running sandboxes by default. Use --state , --metadata , --limit , and --format to control the filter and the output.
+ e2b sandbox connect <sandbox-id> 
+ Connects to an existing sandbox and opens a terminal. Exiting the terminal only closes the local connection.
+ e2b sandbox exec <sandbox-id> <command> 
+ Runs a command in a running sandbox and returns the output to the local terminal.
+ e2b sandbox kill <sandbox-id> 
+ Terminates a sandbox by ID. Alternatively, run e2b sandbox kill --all to terminate all sandboxes in a batch. Run the batch command only when you intend to terminate all sandboxes.
+ e2b template list 
+ An extension command that lists the templates available for the current account. Run e2b template list --help to check the output fields.
+ The CLI authenticates by using the API Key that is issued by Agent Sandbox Flash Edition. For the installation, endpoint configuration, and minimal verification steps, see Use Agent Sandbox Flash Edition with the CLI .
+ Limited and currently incompatible capabilities
+ E2B capability 
+ Agent Sandbox Flash Edition integration approach 
+ Template tags (Tag API)
+ Not supported : assign, query, and remove template build tags. This affects Template.assignTags() , Template.getTags() , and Template.removeTags() .
+ Alibaba Cloud resource tag management API
+ Not supported : call the separate APIs to bind, query, and unbind resource tags through E2B interfaces.
+ E2B Volume management API
+ Not compatible. Manage volumes with Alibaba Cloud native OpenAPI or Alibaba Cloud SDK, as described in Alibaba Cloud SDK and API guide , and then mount a volume by name: Mount an OSS Volume .
+ E2B Template V3 API
+ Not compatible with POST /v3/templates . For the template build steps, see Build and manage custom templates with code .
+ Team, API Key, and E2B Access Token management
+ Manage Teams, API Keys, and quotas in the console or through Alibaba Cloud native OpenAPI. E2B clients use the API Key that is issued by Agent Sandbox Flash Edition. Create a Team · Manage API keys · Team quota management 
+ Sandbox Logs
+ The interface is compatible, but calls may return empty results. For production log collection, use Configure log collection .
+ E2B Metrics
+ The E2B CLI does not support metric queries, and compatibility with the E2B Metrics SDK and REST API is not currently guaranteed. View the CPU and memory metrics in the console: View monitoring .
+ E2B custom domain
+ Use Custom Domains to configure your own domain name and certificate.
+ E2B outbound SOCKS5 proxy, proxy tunnel, bring your own cloud (BYOC), and managed MCP Gateway
+ Not included in the compatibility scope. To access private services in the cloud, use Alibaba Cloud Virtual Private Cloud (VPC) capabilities as needed. Network Access Control · Access sandbox instances over a private network 
+ Alibaba Cloud extension capabilities
+ Agent Sandbox Flash Edition can configure the network, storage, and O&M capabilities of a sandbox through Alibaba Cloud infrastructure. Your business code continues to use the compatible entry points of the E2B SDK and CLI.
+ Extension capability 
+ Typical use 
+ VPC network
+ Lets a sandbox access databases, caches, Apsara File Storage NAS, or internal APIs in the same VPC: Access resources in a VPC .
+ Custom domain
+ Configures your own domain name and certificate for the services that run in a sandbox: Custom Domains .
+ Cloud storage mount
+ Mounts an Object Storage Service (OSS) bucket or a subdirectory when the sandbox is created, or references a saved mount configuration of OSS or AgenticFS by volume name. Dynamic OSS mounts · Create an OSS Volume · Create an AgenticFS Volume 
+ Monitoring and logging
+ Views the running status and resource usage, and collects sandbox output to Simple Log Service (SLS). Monitoring & Logs · Configure log collection 
+ Team quota
+ Sets the CPU and memory resource quotas for each Team: Team quota management .
+ Further reading
+ SDK quick start and version requirements: Use Agent Sandbox Flash Edition with the SDK .
+ SDK integration parameters and language support: E2B SDK connection parameters and language support .
+ Migration from E2B: Migrate from E2B to Agent Sandbox Flash Edition .
+Thank you! We've received your feedback.
+ 

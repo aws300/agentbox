@@ -1,0 +1,218 @@
+ Integrations | E2B — The AI Agent Cloud 
+ Skip to main content 
+ Enterprise 
+ Resources 
+ Company 
+ Pricing 
+ Docs 
+ 15.3K Sign up Sign in Console Book a Demo 
+ E2B ecosystem
+ Integrations
+ Coding agents, agent frameworks, RL environments and evals that already run on E2B sandboxes.
+ Category Coding agents 20 
+ Agent platforms 8 
+ Agent frameworks & SDKs 37 
+ Training & evals 19 
+ Browser & computer use 8 
+ Tools & MCP 4 
+ Workflows & automation 8 
+ Model providers 8 
+ Infrastructure & dev tools 13 
+ Built something on E2B? Submit an integration 
+ Coding agents
+ Run your coding agent in the cloud, unattended.
+ Claude Code Run Claude Code in its own sandbox with a real filesystem, terminal, and git, so it can work unattended. Popular Template 
+ OpenCode Run OpenCode in a sandbox, or keep it local and point its workspaces at E2B with the @e2b/opencode plugin. Popular Plugin 
+ OpenAI Codex Run OpenAI's Codex CLI headless in a sandbox and collect the diff when it's done. Popular Template 
+ OpenClaw Host an always-on OpenClaw agent in a sandbox and chat with it from its web UI or Telegram. Popular Template 
+ Hermes Agent Run Hermes Agent in a sandbox template, or keep it local and execute its terminal tools on E2B. Plugin 
+ Pi Run the Pi coding agent in a sandbox, or keep Pi local and send its tool calls to E2B with @e2b/pi. Plugin 
+ Gemini CLI Run Google's Gemini CLI in a sandbox with full filesystem, terminal, and git access. Template 
+ OpenHands Run OpenHands in a sandbox and open its web UI from your browser. Template 
+ Prime Agent Run Prime Intellect's self-improving Prime Agent from a prebuilt template. Template 
+ QM Deploy QM, Y Combinator's multiplayer agent harness, with an isolated sandbox for every person and room. Template 
+ GitHub Copilot CLI Run GitHub Copilot CLI in a sandbox with full filesystem, terminal, and git access. Template 
+ Sandcastle Run Claude Code or Codex in parallel E2B sandboxes with Sandcastle and get the commits back in your local repo. Built in 
+ Kimi Code CLI Run Moonshot AI's Kimi Code CLI in a sandbox with full filesystem, terminal, and git access. Template 
+ Amp Run Amp against a sandboxed copy of your repo, with full terminal and file access. Template 
+ Antigravity CLI Run Google's Antigravity CLI in a sandbox with full filesystem, terminal, and git access. Guide 
+ Devin CLI Run the Devin CLI inside a prebuilt sandbox template. Template 
+ Factory Droid Run Factory's Droid in a sandbox with full filesystem, terminal, and git access. Template 
+ Grok Build Run xAI's Grok Build from a ready-made sandbox template. Template 
+ Kiro CLI Run the Kiro CLI in a sandbox with full filesystem, terminal, and git access. Guide 
+ Meta Muse Code Use E2B as the execution backend for Meta's Muse Code CLI. Template 
+ Agent platforms
+ Hosted agent APIs that run their tools in sandboxes you control.
+ Claude Managed Agents Let Claude Managed Agents run their tools in sandboxes you own, one per session. Popular Template 
+ Paperclip Use E2B as the sandbox provider for agents you manage in Paperclip. Package 
+ Agent Client Protocol (ACP) Run goose, OpenCode, Claude Code, or any ACP agent in a sandbox and drive it from your code. Guide 
+ Brainbase Run Brainbase's universal agent harness on E2B and compare harnesses side by side. Guide 
+ Cursor cloud agents Run Cursor's self-hosted cloud agents on E2B dispatcher and worker sandboxes. Built in 
+ Devin Outposts Give Devin Outposts its execution machines on E2B instead of running your own fleet. Built in 
+ Gemini Managed Agents Run the file and shell tools of a Gemini API managed agent in your own E2B sandbox. Guide 
+ OpenAI Agents API Pick E2B as the execution environment for OpenAI's Agents API, app-managed or webhook-managed. Built in 
+ Agent frameworks & SDKs
+ Your framework already ships an E2B sandbox.
+ Vercel AI SDK Give Vercel AI SDK agents sandbox tools with @e2b/ai-sdk-sandbox. Experimental for AI SDK 7. Popular Package 
+ OpenAI Agents SDK Use the built-in E2B sandbox client in the OpenAI Agents SDK to give agents a real machine. Popular Built in 
+ CrewAI Give CrewAI agents E2B tools for shell commands, Python, and files with the crewai-tools[e2b] extra. Built in 
+ LangGraph Run code from LangGraph plan-and-execute agents in an E2B sandbox. Guide 
+ Agno Add Agno's built-in E2BTools so agents can run code and commands in a sandbox. Built in 
+ AgentScope Use an E2B workspace for AgentScope agents. Package 
+ LangChain Deep Agents Back LangChain Deep Agents with an E2B sandbox through the langchain-e2b package. Package 
+ Hugging Face smolagents Set executor_type="e2b" and smolagents runs every code action in a sandbox. Built in 
+ Mastra Give Mastra agents an E2B workspace or a full desktop with @mastra/e2b and @mastra/e2b-desktop. Package 
+ Haystack Give Haystack agents an E2B sandbox toolset with the e2b-haystack integration. Package 
+ Google ADK Use E2B as the code execution environment for Google ADK agents in Python. Built in 
+ Pydantic AI Run Pydantic AI agent tools in E2B through the pydantic-ai-harness E2B sandbox. Built in 
+ CAMEL Run CAMEL multi-agent code through its built-in E2B interpreter. Package 
+ VoltAgent Give VoltAgent agents an E2B sandbox with @voltagent/sandbox-e2b. Package 
+ Flue Add E2B to a Flue project with one command and run its sandbox agents on it. Built in 
+ Vercel Eve Use E2B as the sandbox backend for Vercel's Eve agent framework. Experimental. Package 
+ TanStack AI Plug E2B into TanStack AI as a full sandbox or as a Code Mode isolate. Package 
+ VibeKit Run Claude Code, Codex, or Gemini CLI in E2B through VibeKit's agent sandbox SDK. Package 
+ Rivet Sandbox Agent Deploy Rivet's Sandbox Agent server into E2B and drive any coding agent over HTTP. Built in 
+ CUGA Execute CUGA's generated code in E2B with its built-in executor. Built in 
+ Dynamiq Use E2B as a sandbox backend in the Dynamiq orchestration framework. Built in 
+ Inngest AgentKit Build an AgentKit coding agent whose tools run in E2B, orchestrated by Inngest. Guide 
+ Stirrup Run Artificial Analysis's lightweight Stirrup agents with E2B code execution. Guide 
+ ComputeSDK Call E2B through ComputeSDK's provider-agnostic sandbox API. Package 
+ Molecule E2B code-sandbox bond for Molecule's composable full-stack packages. Package 
+ GAIA Agent E2B execution provider for the GAIA-benchmark agent built on the AI SDK. Package 
+ agentsh Wrap E2B sandboxes with agentsh's policy-enforced secure shell. Package 
+ Fountain Expose Claude Code, Codex, and Gemini CLI as an HTTP API, each in its own E2B sandbox. Built in 
+ agentproto E2B sandbox provider for the agentproto TypeScript runtime. Package 
+ Digger Open Agent SDK Use E2B as the pluggable sandbox in Digger's Open Agent SDK. Built in 
+ Sandbar E2B provider for Sandbar's one-SDK-for-every-sandbox CLI. Package 
+ Amends E2B sandbox adapter for Amends. Package 
+ PAREL E2B sandbox plugin for PAREL agents. Package 
+ Tangle agent SDK E2B provider for the Tangle agent SDK. Package 
+ ctx-zip Run ctx-zip's code-mode tool compression on an E2B sandbox. Package 
+ EdgeOne Pages Agent Toolkit Use E2B command, file, and browser adapters in the EdgeOne Pages agent toolkit. Package 
+ Mayura Give Mayura agents an E2B sandbox with @mayurajs/sandbox-e2b. Package 
+ Training & evals
+ Run rollouts, rewards and benchmarks across parallel sandboxes.
+ Harbor / Terminal-Bench Run Harbor and Terminal-Bench trials on E2B and scale evals and rollouts to many parallel sandboxes. Popular Built in 
+ Hugging Face OpenEnv Run OpenEnv environments like Terminus on E2B and get a first reward without a GPU. Popular Built in 
+ DSPy RLMs Run DSPy recursive language model (RLM) code in E2B sandboxes. Guide 
+ Hugging Face Open-R1 Score code-generation rewards in E2B while reproducing DeepSeek-R1 with Open-R1. Built in 
+ Hugging Face TRL Compute code rewards for TRL GRPO training in E2B sandboxes. Guide 
+ Miles Use E2B as the sandbox provider for Miles RL post-training rollouts. Guide 
+ SkyRL Train with SkyRL on Harbor tasks running in E2B sandboxes. Guide 
+ NVIDIA NeMo Gym Run NVIDIA NeMo Gym evaluation and training environments on E2B. Built in 
+ OpenEvals Execute and grade generated code in E2B with LangChain's OpenEvals evaluators. Built in 
+ EdgeBench / SForge Run ByteDance Seed's EdgeBench / SForge environments on the E2B backend. Built in 
+ Scale AgentEnv Build RL environments with Scale's AgentEnv framework on an E2B sandbox provider. Built in 
+ NiceEval Run NiceEval agent evals in E2B sandboxes. Built in 
+ Strands Env Use prebaked E2B environments for agentic RL with Strands Env. Built in 
+ SWE-bench runner Evaluate SWE-bench instances in E2B sandboxes with the reference runner. Built in 
+ CyberGym Run the CyberGym security benchmark on E2B, unmodified. Package 
+ Inspect AI Run Inspect AI evals in E2B with the inspect-sandboxes provider. Package 
+ OSWorld Run the OSWorld computer-use benchmark on E2B Desktop sandboxes. Built in 
+ NVIDIA SkillEvaluator Evaluate agent skills with NVIDIA SkillEvaluator on E2B. Guide 
+ Veris Simulate and test agents with Veris, with agent code running in E2B. Guide 
+ Browser & computer use
+ Give agents a desktop to control, or pair a sandbox with a cloud browser.
+ Kernel Pair an E2B sandbox with a Kernel cloud browser over CDP. Popular Guide 
+ Playwright Run Playwright inside a sandbox, or connect it to a remote browser from one. Guide 
+ Cua Run Cua computer-use agents on E2B with --on e2b. Built in 
+ CopilotKit OpenFuse CopilotKit's personal agent uses an E2B Desktop for its browser and terminal. Built in 
+ Notte Run Notte web agents with their code executing in E2B. Guide 
+ Claude browser and computer-use toolsets Back Claude's browser and computer-use toolsets with E2B drivers in Python or TypeScript. Package 
+ Anchor Browser Drive an Anchor cloud browser from code running in E2B. Guide 
+ OpenAI computer use Give OpenAI's computer-use model an E2B Desktop to see and control. Guide 
+ Tools & MCP
+ More tools for your agent, without more infrastructure.
+ MCP Gateway Turn on 200+ MCP servers inside any sandbox and connect your agent to them through one gateway. Popular Guide 
+ Firecrawl Scrape the web with Firecrawl, then analyze the results in a sandbox. Also in the MCP Gateway. Guide 
+ Composio Call E2B from Composio's toolkit catalog alongside 1,000+ other tools. Built in 
+ Arcade Use Arcade's E2B toolkit so agents can run code through Arcade-authorized tools. Built in 
+ Workflows & automation
+ Add a sandboxed code step to no-code and durable workflows.
+ n8n Run code and commands in E2B sandboxes from n8n workflows with the official E2B node. Popular Package 
+ Dify Add the E2B plugin from the Dify Marketplace to run code in Dify workflows. Built in 
+ Convex Create and manage E2B sandboxes from Convex actions with @e2b/convex. Package 
+ Pipedream Run code in E2B from Pipedream workflows with the prebuilt action. Built in 
+ Hatchet Run Hatchet durable tasks in E2B sandboxes through Hatchet Cloud's sandbox operator. Guide 
+ Better E2B Sandbox for Dify A community Dify plugin with extra E2B sandbox controls. Plugin 
+ Make Run code in E2B as a step in Make scenarios. Built in 
+ Relevance AI Give Relevance AI agents E2B code execution. Built in 
+ Model providers
+ Any model that can call a tool can run code on E2B.
+ Anthropic models Connect Claude tool calls to E2B code execution. Guide 
+ Fireworks AI Give Fireworks-hosted open models a code interpreter on E2B. Guide 
+ Google Gemini models Connect Gemini to E2B code execution through Google ADK. Guide 
+ Groq Pair fast Groq inference with E2B code execution. Groq's own docs use E2B for server-side code. Built in 
+ IBM watsonx.ai Add a code interpreter to IBM watsonx.ai models with E2B. Guide 
+ Mistral / Codestral Let Codestral and other Mistral models run the code they write in E2B. Guide 
+ OpenAI models Connect OpenAI model tool calls to E2B code execution. Guide 
+ Together AI Run code from Together AI-hosted open models in an E2B code interpreter. Guide 
+ Infrastructure & dev tools
+ Mount storage, reach private networks and manage sandboxes from your tools.
+ Claude Code Templates Install E2B components for Claude Code from the claude-code-templates registry. Plugin 
+ NVIDIA OpenShell Run NVIDIA OpenShell agent sessions on E2B. Plugin 
+ Tailcat Reach private services from a sandbox over Tailscale's data plane with Tailcat. Guide 
+ Crabbox Warm an E2B box, sync your diff, and run the test suite remotely with Crabbox. Built in 
+ Claude Code Kit A Claude Code plugin kit with E2B sandbox commands. Plugin 
+ Herdr Mirror a git worktree into E2B: one box, or a branch-per-agent fleet with a TUI dashboard. Plugin 
+ E2B Actions Runner for VS Code Run code from VS Code in E2B sandboxes. Plugin 
+ Archil Mount Archil storage into sandboxes so files persist across runs. Guide 
+ E2B Sandbox Explorer for VS Code Browse and manage E2B sandboxes from the VS Code sidebar. Plugin 
+ Machine Payments Protocol Let agents pay for sandboxes per request over MPP, with no E2B account or API key. Guide 
+ Raycast Start and manage sandboxes from Raycast. Plugin 
+ Stripe Projects Provision E2B sandboxes and an API key from the Stripe CLI with Stripe Projects. Built in 
+ Vercel Connect Connect E2B to your Vercel projects through Vercel Connect. Built in 
+ Built something on E2B? Submit an integration 
+ Built on E2B
+ Open-source projects and research that run on E2B.
+ Open Lovable 
+ ClaraVerse 
+ MIRIX 
+ AxisAgentic 
+ MemoRizz 
+ MM-Agent 
+ NVIDIA QeRL 
+ ABC-GRPO 
+ MindRoom 
+ Agentica 
+ Open-RS 
+ AutoGEO 
+ Agentor 
+ OS1 
+ AOrchestra 
+ Weaver 
+ Research Claw 
+ AgentMatrix 
+ AnyCode 
+ OpenAgentCore 
+ 3B+ sandboxes started 
+ Give every agent a machine 
+ Start Building Talk to an engineer 
+ $ pip install e2b // $ npm i e2b 
+ Follow us on:
+ SOC 2 · HIPAA Trust center 
+ Company
+ About 
+ Careers 
+ Contact 
+ Security 
+ Brand assets 
+ E2B for Research 
+ E2B for Startups 
+ Resources
+ All Resources 
+ Blog 
+ Case studies 
+ Cookbook 
+ Docs 
+ Open source 
+ Product updates 
+ Talks 
+ System Dark Light 
+ English 简体中文 
+ © 2026 FoundryLabs, inc. dba E2B. All rights reserved. 
+ All Systems Operational 
+ Privacy 
+ Terms 
+ Security 
+ 

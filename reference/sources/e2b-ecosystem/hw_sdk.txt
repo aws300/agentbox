@@ -1,0 +1,262 @@
+ 存储管理_SDK参考_AgentSphere-华为云 检测到您已登录华为云国际站账号，为了您更好的体验，建议您访问国际站服务网站 https://www.huaweicloud.com/intl/zh-cn 
+ 不再显示此消息
+ 中国站 
+ 中国站
+ 简体中文 
+ International
+ English 
+ Bahasa Indonesia 
+ Español 
+ Português 
+ Türkçe 
+ عربي 
+ ไทย 
+ 简体中文 
+ 日本語 
+ Europe
+ English 
+ Deutsch 
+ Español 
+ Français 
+ Nederlands 
+ 华为云App 
+ 智果园 
+ 活动 
+ 产品 
+ 解决方案 
+ 定价 
+ 云商店 
+ 伙伴 
+ 开发者 
+ 服务 
+ 了解华为云 
+ 清空 最近搜索
+ 快速链接
+ 云耀云服务器L实例 
+ 免费试用 
+ 云服务器 
+ 域名 
+ 云速建站 
+ 使用云宝助手，探索更多专业内容
+ 售前咨询
+ 950808 转 1
+ 预约咨询 
+ 售后服务
+ 工单提交 
+ 建议反馈
+ 我有建议 
+ 文档 
+ 备案 
+ 控制台 
+ 账号中心 
+ 费用与成本 
+ 待支付订单 
+ 待续费产品 
+ 未读消息 
+ 工单管理 
+ 管理控制台 
+ 注册 登录 
+ 登录 
+ 注册 
+ 购物车 
+ admin 
+ 账号中心 未实名认证
+ 已实名认证
+ 费用与成本 
+ 待支付订单 0 
+ 待续费产品 0 
+ 未读消息 0 
+ 伙伴中心 
+ 云商店买家中心 
+ 云商店卖家中心 
+ 实时客服 
+ 工单管理 
+ 开发者空间 
+ 个性化推荐管理 
+ 管理控制台 
+ admin 退出登录 
+ 取消 
+ 清空 最近搜索
+ 快速链接
+ 云耀云服务器L实例 
+ 免费试用 
+ 云服务器 
+ 域名 
+ 云速建站 
+ 文档首页 / AgentSphere / SDK参考 / 存储管理 
+ 更新时间： 2026-11-19 
+ 查看PDF 
+ 分享 微博 分享文档到微博
+ 微信 
+ 复制链接 复制链接到剪贴板
+ 链接复制成功！
+ 存储管理
+ AgentSphere沙箱实例支持通过挂载OBS或SFS Turbo来实现持久化存储，在沙箱生命周期结束后业务数据可保留并支持跨沙箱复用访问。
+ 前提条件
+ 已创建OBS桶或SFS Turbo文件系统。
+ 以下示例均基于E2B SDK，请确保已完成 配置本地E2B SDK执行环境 。
+ 所用沙箱模板的出站（Outbound）网络配置必须为VPC模式。
+ 配置访问OBS的终端节点，详情请参见 配置访问OBS/SWR服务的终端节点 。
+ 沙箱中挂载OBS对象存储
+ Python SDK代码示例
+ #!/usr/bin/env python3
+"""(e2b==2.42.0, e2b-code-interpreter==2.9.1)
+用法:
+ python allinone_sandbox_obs_mount.py
+"""
+import json
+import sys
+from e2b_code_interpreter import Sandbox
+# ===========================================================================
+# 配置区：按你的环境填写
+# ===========================================================================
+# --- e2b / AgentSphere 连接配置
+E2B_BASE_URL = "" # e2b API 网关地址（AgentSphere），不使用 SDK 默认地址则填写
+E2B_API_KEY = "" # API Key
+E2B_SANDBOX_URL = "" # 沙箱服务地址（可选）
+TEMPLATE_ID = "" # 模板 ID（必填）
+# --- OBS 挂载配置 ---
+OBS_BUCKET = "" # OBS 桶名（必填；留空则该测试被跳过）
+OBS_BUCKET_PATH = "" # 桶内子路径（可选）
+OBS_MOUNT_POINT = "" # 容器内挂载点
+OBS_READ_ONLY = False # 是否只读
+# ===========================================================================
+# ---------------------------------------------------------------------------
+# 存储挂载 metadata 构造
+# ---------------------------------------------------------------------------
+def _obs_mount(bucket_path: str, mount_dir: str, read_only: bool | None = None) -> dict:
+ return {
+ "bucket": OBS_BUCKET,
+ "bucketPath": bucket_path,
+ "mountDir": mount_dir,
+ "readOnly": OBS_READ_ONLY if read_only is None else read_only,
+ }
+def _mount_metadata(obs_mounts: list[dict] | None = None) -> dict:
+ metadata = {}
+ if obs_mounts:
+ metadata["agentsandbox.storage.obs"] = json.dumps(
+ {"obsMounts": obs_mounts}, separators=(",", ":")
+ )
+ return metadata
+def create_sandbox(metadata: dict | None = None, timeout: int = 60) -> Sandbox:
+ if not TEMPLATE_ID:
+ raise RuntimeError("template not set: TEMPLATE_ID")
+ opts = {}
+ if E2B_API_KEY:
+ opts["api_key"] = E2B_API_KEY
+ if E2B_BASE_URL:
+ opts["api_url"] = E2B_BASE_URL
+ if E2B_SANDBOX_URL:
+ opts["sandbox_url"] = E2B_SANDBOX_URL
+ if timeout > 0:
+ opts["timeout"] = timeout
+ if metadata:
+ opts["metadata"] = metadata
+ return Sandbox.create(template=TEMPLATE_ID, **opts)
+def test_mount_obs_volume():
+ if not OBS_BUCKET:
+ print("\n=== Test: Mount OBS Volume [SKIPPED — no OBS_BUCKET configured] ===")
+ return
+ print("\n=== Test: Mount OBS Volume ===")
+ metadata = _mount_metadata(
+ obs_mounts=[_obs_mount(OBS_BUCKET_PATH, OBS_MOUNT_POINT)]
+ )
+ sb = create_sandbox(metadata=metadata)
+ print(f" [INFO] mount metadata: {metadata}")
+ print(f" [INFO] sandbox_id: {sb.sandbox_id}")
+ try:
+ # 只读校验
+ if OBS_READ_ONLY:
+ print(" [INFO] readOnly=true, skip write/read verification")
+ return
+ # 写读校验
+ sandbox.files.write(f"{OBS_MOUNT_POINT}/test.txt", "hello from e2b obs mount test")
+ content = sandbox.files.read(f"{OBS_MOUNT_POINT}/test.txt")
+ print(content) # 输出: hello from e2b obs mount test
+ finally:
+ sb.kill()
+ print(" [INFO] sandbox killed")
+if __name__ == "__main__":
+ try:
+ test_mount_obs_volume()
+ except AssertionError as e:
+ print(f"\n[FAIL] {e}")
+ sys.exit(1)
+ print("\n=== All tests passed ===")
+ 上一篇：进程管理 
+ 相关文档
+ 您对此文档页面的整体评价？ 
+ 0 
+ 1 
+ 2 
+ 3 
+ 4 
+ 5 
+ 6 
+ 7 
+ 8 
+ 9 
+ 10 
+ 非常不满意 非常满意 
+ 提供反馈 
+ 提交成功！非常感谢您的反馈，我们会继续努力做到更好！ 您可在 我的云声建议 查看反馈及问题处理状态。 
+ 系统繁忙，请稍后重试 
+ 您遇到了哪些问题？（最多选三项）
+ 内容不易理解 
+ 内容不正确 
+ 内容不完整 
+ 阅读体验不佳 
+ 产品问题 
+ 其他 
+ 您感到满意的原因是？（最多选三项）
+ 内容易理解 
+ 内容正确 
+ 内容丰富 
+ 阅读体验友好 
+ 产品功能完备 
+ 其他 
+ 意见反馈
+ 0 /500
+ 请至少选择一项反馈信息并填写问题反馈 
+ 字符长度不能超过500
+ 直接提交 取消 如您有其它疑问，您也可以通过华为云社区问答频道来与我们联系探讨
+ 云宝助手提问 云社区提问 
+ 2025-09-24 7*24
+ 多渠道服务支持
+ 备案
+ 提供免费备案服务
+ 专业服务
+ 云业务全流程支持
+ 退订
+ 享无忧退订服务
+ 建议反馈
+ 优化改进建议
+ 热门产品
+ 弹性云服务器 
+ 对象存储服务 
+ 云数据库 GaussDB 
+ 华为云App 售前咨询热线
+ 950808转1 
+ 技术服务咨询 
+ 备案服务 beian@huaweicloud.com 
+ 云商店咨询 partner@huaweicloud.com 
+ 下载华为云App 
+ 关注我们
+ 关注华为云 4000 955 988
+ 950808
+ 华为云微信
+ 扫描二维码
+ 华为云微信小程序
+ 华为云微信小程序
+ 华为云微博
+ 扫描二维码
+ 华为云App
+ 扫描下载华为云App
+ 售前咨询： 950808转1 法律条文 
+ 隐私政策 
+ 关于华为云 了解华为云 云计算概念 客户案例 信任中心 新闻报道 视频中心 热门产品 华为云码道代码智能体 华为云魔坊（ModelArts） MaaS模型即服务 智果AgentArts智能体平台 弹性云服务器 ECS 云数据库 RDS for MySQL 支持与服务 自助服务 服务公告 支持计划 联系我们 举报中心 实用工具 开发工具 云宝助手 云服务健康看板 友情链接 华为官网 华为消费者业务 华为开发者联盟 华为企业业务 华为商城 
+ 法律条文 
+ 隐私政策 
+ ©2026 Huaweicloud.com 版权所有 黔ICP备20004760号-14 苏B2-20130048号 A2.B1.B2-20070312 增值电信业务经营许可证：B1.B2-20200593 | 代理域名注册服务机构：新网、西数
+ 电子营业执照 贵公网安备 52990002000093号 
+ 

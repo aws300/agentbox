@@ -1,0 +1,595 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  agentbox AWS resources for one account and region (docs/architecture.zh.md §9.2, §5.7): the
+  relay signing key, the IAM OIDC provider of the relay issuer, the data-plane and maintenance
+  roles, the pod role (IRSA) and an optional S3 bucket. Creates no AgentCore resource.
+
+# Order of operations (deploy/README.md):
+#   1. Create the stack with CreateRelayOidcProvider=false. It creates the signing key and the pod
+#      role (and, with CredentialMode=assume_role, the data-plane and maintenance roles).
+#   2. Install the Helm chart with SigningKeyArn and PodRoleArn, and check that
+#      https://<PublicHost>/relay/.well-known/openid-configuration is publicly reachable.
+#   3. Update the stack with CreateRelayOidcProvider=true. IAM fetches the discovery document
+#      when the provider is created; the data-plane and maintenance roles are created then.
+#   4. Upgrade the release with DataPlaneRoleArn and MaintenanceRoleArn.
+#
+# Verified once, 2026-12-16, us-west-2 (architecture §12 item 1): an IAM OIDC provider whose URL
+# has a path (/relay), the "<host>/relay:sub" and ":aud" condition keys, STS accepting RS256 relay
+# tokens signed by KMS, session tags and source identity in CloudTrail. If it fails in your
+# account, use CredentialMode=assume_role (the fallback of §5.7).
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: {default: agentbox}
+        Parameters: [PublicHost, CredentialMode, CreateRelayOidcProvider, ExistingRelayOidcProviderArn, RelayOidcThumbprint]
+      - Label: {default: AgentCore resources}
+        Parameters: [RuntimeArns]
+      - Label: {default: EKS (IRSA)}
+        Parameters: [EksOidcProviderUrl, Namespace, ServiceAccountName]
+      - Label: {default: Signing key}
+        Parameters: [KeySpec, KeyAlias, KeyDeletionWindowDays, AdditionalSigningKeyArns]
+      - Label: {default: S3 (optional)}
+        Parameters: [CreateBucket, BucketName, BucketExpirationDays]
+
+Parameters:
+  PublicHost:
+    Type: String
+    Description: >-
+      Public hostname of agentbox (Helm value agentbox.host), e.g. agentbox.example.com. The relay
+      issuer is https://<PublicHost>/relay.
+    AllowedPattern: "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"
+  CredentialMode:
+    Type: String
+    Default: web_identity
+    AllowedValues: [web_identity, assume_role]
+    Description: >-
+      web_identity: agentbox exchanges a relay token at STS (AssumeRoleWithWebIdentity), so AWS
+      verifies the identity; the pod role can only sign. assume_role: the fallback of
+      architecture §5.7; the pod role assumes the roles and states tags and source identity
+      itself. Must equal the Helm value agentbox.config.aws.credential_mode.
+  CreateRelayOidcProvider:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: >-
+      Create the IAM OIDC provider for the relay issuer (web_identity mode). Set it to true only
+      after the relay discovery document is publicly reachable (see the order of operations).
+  ExistingRelayOidcProviderArn:
+    Type: String
+    Default: ""
+    Description: ARN of an IAM OIDC provider for the relay issuer that already exists. Overrides CreateRelayOidcProvider.
+  RelayOidcThumbprint:
+    Type: String
+    Default: ""
+    Description: >-
+      Optional SHA-1 thumbprint of the relay host's TLS certificate chain. Empty: none, and IAM
+      relies on its own trust store for the certificate (verify for your CA).
+  RuntimeArns:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: >-
+      ARNs of the AgentCore Runtime v2 runtimes behind your `runtime` environments, comma
+      separated, e.g. arn:aws:bedrock-agentcore:us-west-2:111122223333:runtime/agentbox_base-abc123.
+      The roles may then invoke and stop sessions of exactly these runtimes and their endpoints.
+      Empty: every runtime of the account (runtime/*); name them once you have them.
+  EksOidcProviderUrl:
+    Type: String
+    Description: >-
+      OIDC issuer of the EKS cluster without https://, e.g.
+      oidc.eks.us-west-2.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE. Its IAM OIDC provider
+      must exist (eksctl utils associate-iam-oidc-provider).
+    AllowedPattern: "^[^/:]+(/.+)?$"
+  Namespace:
+    Type: String
+    Default: agentbox
+    Description: Kubernetes namespace of the release.
+  ServiceAccountName:
+    Type: String
+    Default: agentbox
+    Description: ServiceAccount of the backend (Helm value agentbox.serviceAccount.name, default the release's full name).
+  KeySpec:
+    Type: String
+    Default: RSA_2048
+    AllowedValues: [RSA_2048, ECC_NIST_P256]
+    Description: RSA_2048 for RS256 (default), ECC_NIST_P256 for ES256 (agentbox.config.relay.algorithm).
+  KeyAlias:
+    Type: String
+    Default: alias/agentbox-relay
+    AllowedPattern: "^alias/[a-zA-Z0-9/_-]+$"
+  KeyDeletionWindowDays:
+    Type: Number
+    Default: 30
+    MinValue: 7
+    MaxValue: 30
+  AdditionalSigningKeyArns:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: >-
+      Only while the relay key is being replaced (deploy/README.md, "Rotating the relay key"):
+      ARNs of further KMS keys, comma separated, whose public keys agentbox publishes next to the
+      signing key's (Helm value agentbox.config.relay.additional_kms_key_ids). The pod role gets
+      kms:GetPublicKey on them and nothing else. The keys are not created by this stack; their
+      key policies must let IAM policies of the account grant access (the default key policy does).
+  CreateBucket:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: "Create an S3 bucket for browser recordings and file exports."
+  BucketName:
+    Type: String
+    Default: ""
+    Description: "Name of the bucket. Empty means a name generated by CloudFormation."
+  BucketExpirationDays:
+    Type: Number
+    Default: 30
+    MinValue: 1
+    Description: Objects in the bucket expire after this many days.
+
+Conditions:
+  AssumeRoleMode: !Equals [!Ref CredentialMode, assume_role]
+  WebIdentityMode: !Equals [!Ref CredentialMode, web_identity]
+  HasExistingProvider: !Not [!Equals [!Ref ExistingRelayOidcProviderArn, ""]]
+  CreateProvider: !And
+    - !Equals [!Ref CreateRelayOidcProvider, "true"]
+    - !Not [!Condition HasExistingProvider]
+  HasProvider: !Or [!Condition CreateProvider, !Condition HasExistingProvider]
+  # The roles exist once someone can assume them: the provider (web_identity) or the pod role.
+  CreateRoles: !Or
+    - !Condition AssumeRoleMode
+    - !And [!Condition WebIdentityMode, !Condition HasProvider]
+  WebIdentityRoles: !And [!Condition WebIdentityMode, !Condition HasProvider]
+  HasRuntimeArns: !Not [!Equals [!Join ["", !Ref RuntimeArns], ""]]
+  HasAdditionalSigningKeys: !Not [!Equals [!Join ["", !Ref AdditionalSigningKeyArns], ""]]
+  HasThumbprint: !Not [!Equals [!Ref RelayOidcThumbprint, ""]]
+  IsRsa: !Equals [!Ref KeySpec, RSA_2048]
+  MakeBucket: !Equals [!Ref CreateBucket, "true"]
+  HasBucketName: !Not [!Equals [!Ref BucketName, ""]]
+
+Resources:
+  # ---------------------------------------------------------------------------------------------
+  # Pod role (IRSA). Trusts the EKS cluster's OIDC provider for exactly one ServiceAccount. Its
+  # permissions are in PodRolePolicy (separate, to avoid a cycle with the key policy).
+  PodRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${AWS::StackName}-pod"
+      Description: agentbox pod role (IRSA). Signs relay tokens with KMS; cannot call AgentCore.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument: !Sub |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {"Federated": "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/${EksOidcProviderUrl}"},
+              "Action": "sts:AssumeRoleWithWebIdentity",
+              "Condition": {
+                "StringEquals": {
+                  "${EksOidcProviderUrl}:sub": "system:serviceaccount:${Namespace}:${ServiceAccountName}",
+                  "${EksOidcProviderUrl}:aud": "sts.amazonaws.com"
+                }
+              }
+            }
+          ]
+        }
+
+  PodRolePolicy:
+    Type: AWS::IAM::RolePolicy
+    Properties:
+      RoleName: !Ref PodRole
+      PolicyName: agentbox-pod
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # The only permission in web_identity mode: sign relay tokens, publish the public key.
+          - Sid: SignRelayTokens
+            Effect: Allow
+            Action: [kms:Sign, kms:GetPublicKey]
+            Resource: !GetAtt SigningKey.Arn
+          # Rotation only: publish the public halves of further keys. Never kms:Sign.
+          - !If
+            - HasAdditionalSigningKeys
+            - Sid: ReadAdditionalPublicKeys
+              Effect: Allow
+              Action: kms:GetPublicKey
+              Resource: !Ref AdditionalSigningKeyArns
+            - !Ref AWS::NoValue
+          # assume_role mode (architecture §5.7 fallback): assume exactly the two roles, passing
+          # session tags (data plane only) and the source identity. AWS then trusts what the pod
+          # states. The ARNs are built from the role names so the pod role does not depend on
+          # the roles that trust it.
+          - !If
+            - AssumeRoleMode
+            - Sid: AssumeDataPlaneRole
+              Effect: Allow
+              Action: [sts:AssumeRole, sts:TagSession, sts:SetSourceIdentity]
+              Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AWS::StackName}-data-plane"
+            - !Ref AWS::NoValue
+          - !If
+            - AssumeRoleMode
+            - Sid: AssumeMaintenanceRole
+              Effect: Allow
+              Action: [sts:AssumeRole, sts:SetSourceIdentity]
+              Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AWS::StackName}-maintenance"
+            - !Ref AWS::NoValue
+
+  # ---------------------------------------------------------------------------------------------
+  # Relay signing key. The private key never leaves KMS. The key policy lets the account
+  # administer the key but grants its use (Sign) only to the pod role.
+  SigningKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: !Sub "agentbox relay token signing key (${PublicHost})"
+      KeySpec: !Ref KeySpec
+      KeyUsage: SIGN_VERIFY
+      Enabled: true
+      PendingWindowInDays: !Ref KeyDeletionWindowDays
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AccountAdministersTheKey
+            Effect: Allow
+            Principal: {AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}
+            Action:
+              - kms:Create*
+              - kms:Describe*
+              - kms:Enable*
+              - kms:List*
+              - kms:Put*
+              - kms:Update*
+              - kms:Revoke*
+              - kms:Disable*
+              - kms:Get*
+              - kms:Delete*
+              - kms:TagResource
+              - kms:UntagResource
+              - kms:ScheduleKeyDeletion
+              - kms:CancelKeyDeletion
+            Resource: "*"
+          - Sid: PodRoleSignsRelayTokens
+            Effect: Allow
+            Principal: {AWS: !GetAtt PodRole.Arn}
+            Action: kms:Sign
+            Resource: "*"
+            Condition:
+              StringEquals:
+                kms:SigningAlgorithm: !If [IsRsa, RSASSA_PKCS1_V1_5_SHA_256, ECDSA_SHA_256]
+          - Sid: PodRoleReadsThePublicKey
+            Effect: Allow
+            Principal: {AWS: !GetAtt PodRole.Arn}
+            Action: kms:GetPublicKey
+            Resource: "*"
+
+  SigningKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Ref KeyAlias
+      TargetKeyId: !Ref SigningKey
+
+  # ---------------------------------------------------------------------------------------------
+  # IAM OIDC provider for the relay issuer. IAM fetches
+  # https://<PublicHost>/relay/.well-known/openid-configuration when it is created.
+  RelayOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateProvider
+    Properties:
+      Url: !Sub "https://${PublicHost}/relay"
+      ClientIdList: [sts.amazonaws.com]
+      ThumbprintList: !If [HasThumbprint, [!Ref RelayOidcThumbprint], !Ref AWS::NoValue]
+
+  # ---------------------------------------------------------------------------------------------
+  # Data-plane role: assumed per principal, with a relay token whose sub is p_<hex>
+  # (web_identity) or by the pod role with a source identity o_<...> (assume_role). It holds the
+  # AgentCore data-plane permissions agentbox needs and nothing else. Narrow the Resource ARNs
+  # to the interpreters, browsers, runtimes and harnesses you actually register.
+  DataPlaneRole:
+    Type: AWS::IAM::Role
+    Condition: CreateRoles
+    Properties:
+      RoleName: !Sub "${AWS::StackName}-data-plane"
+      Description: agentbox data-plane role, assumed per principal with session tags and source identity.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument: !If
+        - WebIdentityRoles
+        - !Sub
+          - |
+            {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Principal": {"Federated": "${ProviderArn}"},
+                  "Action": ["sts:AssumeRoleWithWebIdentity", "sts:TagSession", "sts:SetSourceIdentity"],
+                  "Condition": {
+                    "StringEquals": {"${PublicHost}/relay:aud": "sts.amazonaws.com"},
+                    "StringLike": {"${PublicHost}/relay:sub": "p_*"}
+                  }
+                }
+              ]
+            }
+          - ProviderArn: !If [CreateProvider, !Ref RelayOidcProvider, !Ref ExistingRelayOidcProviderArn]
+        - !Sub |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Principal": {"AWS": "${PodRole.Arn}"},
+                "Action": ["sts:AssumeRole", "sts:TagSession", "sts:SetSourceIdentity"],
+                "Condition": {"StringLike": {"sts:SourceIdentity": "o_*"}}
+              }
+            ]
+          }
+      Policies:
+        - PolicyName: agentcore-data-plane
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Source: reference/sources/aws-agentcore-devguide/harness-security.md
+              # (AgentCoreCodeInterpreterDefault/Custom), code-interpreter-getting-started.md.
+              - Sid: CodeInterpreterSessions
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:StartCodeInterpreterSession
+                  - bedrock-agentcore:InvokeCodeInterpreter
+                  - bedrock-agentcore:StopCodeInterpreterSession
+                  - bedrock-agentcore:GetCodeInterpreterSession
+                  - bedrock-agentcore:ListCodeInterpreterSessions
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:aws:code-interpreter/*"
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:code-interpreter-custom/*"
+              # Source: harness-security.md (AgentCoreBrowserDefault/Custom).
+              - Sid: BrowserSessionsAndStreams
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:StartBrowserSession
+                  - bedrock-agentcore:StopBrowserSession
+                  - bedrock-agentcore:GetBrowserSession
+                  - bedrock-agentcore:ListBrowserSessions
+                  - bedrock-agentcore:UpdateBrowserStream
+                  - bedrock-agentcore:ConnectBrowserAutomationStream
+                  - bedrock-agentcore:ConnectBrowserLiveViewStream
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:aws:browser/*"
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:browser-custom/*"
+              # Browser profiles (browser:profile): agentbox creates and lists profiles on the
+              # control plane and saves a session into one on the data plane. Source:
+              # browser-profiles.md (BedrockAgentCoreBrowserProfileManagementAccess, ...UsageAccess).
+              - Sid: BrowserProfileManagement
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:CreateBrowserProfile
+                  - bedrock-agentcore:ListBrowserProfiles
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:browser-profile/*"
+              # VERIFY BEFORE USE: the saved page lists browser/* under the account id; the
+              # AWS-managed browser's ARN elsewhere uses the literal account "aws", so both are
+              # listed.
+              - Sid: BrowserProfileUsage
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:StartBrowserSession
+                  - bedrock-agentcore:SaveBrowserSessionProfile
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:browser-profile/*"
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:browser-custom/*"
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:browser/*"
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:aws:browser/*"
+              # Source: web-search-api-get-started.md (the tool ARN's account is the literal "aws").
+              - Sid: WebSearch
+                Effect: Allow
+                Action: bedrock-agentcore:InvokeWebSearch
+                Resource: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:aws:tool/web-search.v1"
+              # Source: harness-security.md (InvokeAgentRuntimeCommand needs InvokeAgentRuntime
+              # too), runtime-execute-command.md, runtime-get-started-command-shell.md,
+              # runtime-stop-session.md. InvokeAgentRuntimeProxy is what reaching a port inside
+              # a session (the boxd daemon, box ports) is authorized as. VERIFY BEFORE USE: the
+              # resource ARN forms runtime/<id> and runtime/<id>/runtime-endpoint/<name> are not
+              # stated in the saved pages; check them against the Service Authorization Reference
+              # for bedrock-agentcore. Limited to RuntimeArns when that parameter is set.
+              - Sid: RuntimeInvokeCommandStop
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:InvokeAgentRuntime
+                  - bedrock-agentcore:InvokeAgentRuntimeCommand
+                  - bedrock-agentcore:InvokeAgentRuntimeCommandShell
+                  - bedrock-agentcore:InvokeAgentRuntimeProxy
+                  - bedrock-agentcore:StopRuntimeSession
+                Resource: !If
+                  - HasRuntimeArns
+                  # Each runtime and its endpoints (<runtime ARN>/runtime-endpoint/<name>).
+                  - !Split
+                    - ","
+                    - !Sub
+                      - "${Runtimes},${Endpoints}/runtime-endpoint/*"
+                      - Runtimes: !Join [",", !Ref RuntimeArns]
+                        Endpoints: !Join ["/runtime-endpoint/*,", !Ref RuntimeArns]
+                  - - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:runtime/*"
+              # Managed agents with auth: iam. Source: harness-security.md ("InvokeHarness requires
+              # both bedrock-agentcore:InvokeHarness and bedrock-agentcore:InvokeAgentRuntime
+              # permissions on the harness ARN"). Harnesses with auth: jwt need no IAM permission.
+              - Sid: HarnessInvoke
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:InvokeHarness
+                  - bedrock-agentcore:InvokeAgentRuntime
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:harness/*"
+
+  # ---------------------------------------------------------------------------------------------
+  # Maintenance role: assumed only by agentbox's background reaper (relay sub "background", or a
+  # source identity bg_<...> in assume_role mode). It can look up and stop sessions; it cannot
+  # create or run anything. No session tags are sent, so no sts:TagSession.
+  MaintenanceRole:
+    Type: AWS::IAM::Role
+    Condition: CreateRoles
+    Properties:
+      RoleName: !Sub "${AWS::StackName}-maintenance"
+      Description: agentbox maintenance role. Looks up and stops sessions only.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument: !If
+        - WebIdentityRoles
+        - !Sub
+          - |
+            {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Principal": {"Federated": "${ProviderArn}"},
+                  "Action": ["sts:AssumeRoleWithWebIdentity", "sts:SetSourceIdentity"],
+                  "Condition": {
+                    "StringEquals": {
+                      "${PublicHost}/relay:aud": "sts.amazonaws.com",
+                      "${PublicHost}/relay:sub": "background"
+                    }
+                  }
+                }
+              ]
+            }
+          - ProviderArn: !If [CreateProvider, !Ref RelayOidcProvider, !Ref ExistingRelayOidcProviderArn]
+        - !Sub |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Principal": {"AWS": "${PodRole.Arn}"},
+                "Action": ["sts:AssumeRole", "sts:SetSourceIdentity"],
+                "Condition": {"StringLike": {"sts:SourceIdentity": "bg_*"}}
+              }
+            ]
+          }
+      Policies:
+        - PolicyName: agentcore-maintenance
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Source: harness-security.md, code-interpreter-resource-session-management.md.
+              - Sid: CodeInterpreterLookupAndStop
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:GetCodeInterpreterSession
+                  - bedrock-agentcore:ListCodeInterpreterSessions
+                  - bedrock-agentcore:StopCodeInterpreterSession
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:aws:code-interpreter/*"
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:code-interpreter-custom/*"
+              # Source: harness-security.md.
+              - Sid: BrowserLookupAndStop
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:GetBrowserSession
+                  - bedrock-agentcore:ListBrowserSessions
+                  - bedrock-agentcore:StopBrowserSession
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:aws:browser/*"
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:browser-custom/*"
+              # Source: runtime-stop-session.md. VERIFY BEFORE USE: the runtime resource ARN form
+              # (see the data-plane role). No get/list action for runtime sessions is documented
+              # in the saved pages, so none is granted.
+              - Sid: RuntimeStop
+                Effect: Allow
+                Action: bedrock-agentcore:StopRuntimeSession
+                Resource: !If
+                  - HasRuntimeArns
+                  # Each runtime and its endpoints (<runtime ARN>/runtime-endpoint/<name>).
+                  - !Split
+                    - ","
+                    - !Sub
+                      - "${Runtimes},${Endpoints}/runtime-endpoint/*"
+                      - Runtimes: !Join [",", !Ref RuntimeArns]
+                        Endpoints: !Join ["/runtime-endpoint/*,", !Ref RuntimeArns]
+                  - - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:runtime/*"
+
+  # ---------------------------------------------------------------------------------------------
+  # Optional bucket for browser recordings and file exports. Private, encrypted, TLS only. No
+  # role is granted access here: browser recording writes with the browser resource's own
+  # execution role, configured on the AgentCore browser (control plane).
+  Bucket:
+    Type: AWS::S3::Bucket
+    Condition: MakeBucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !If [HasBucketName, !Ref BucketName, !Ref AWS::NoValue]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: aws:kms}
+            BucketKeyEnabled: true
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      VersioningConfiguration: {Status: Enabled}
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire
+            Status: Enabled
+            ExpirationInDays: !Ref BucketExpirationDays
+            NoncurrentVersionExpiration: {NoncurrentDays: 1}
+            AbortIncompleteMultipartUpload: {DaysAfterInitiation: 1}
+
+  BucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: MakeBucket
+    Properties:
+      Bucket: !Ref Bucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt Bucket.Arn
+              - !Sub "${Bucket.Arn}/*"
+            Condition:
+              Bool: {aws:SecureTransport: "false"}
+
+Outputs:
+  PodRoleArn:
+    Description: "Helm: agentbox.irsaRoleArn"
+    Value: !GetAtt PodRole.Arn
+  ServiceAccountName:
+    Description: "Helm: agentbox.serviceAccount.name (install into the namespace in Namespace)"
+    Value: !Ref ServiceAccountName
+  Namespace:
+    Description: "Helm: --namespace"
+    Value: !Ref Namespace
+  PublicHost:
+    Description: "Helm: agentbox.host"
+    Value: !Ref PublicHost
+  SigningKeyArn:
+    Description: "Helm: agentbox.config.relay.kms_key_id"
+    Value: !GetAtt SigningKey.Arn
+  RelayAlgorithm:
+    Description: "Helm: agentbox.config.relay.algorithm"
+    Value: !If [IsRsa, RS256, ES256]
+  Region:
+    Description: "Helm: agentbox.config.aws.region"
+    Value: !Ref AWS::Region
+  CredentialMode:
+    Description: "Helm: agentbox.config.aws.credential_mode"
+    Value: !Ref CredentialMode
+  DataPlaneRoleArn:
+    Condition: CreateRoles
+    Description: "Helm: agentbox.config.aws.data_plane_role_arn"
+    Value: !GetAtt DataPlaneRole.Arn
+  MaintenanceRoleArn:
+    Condition: CreateRoles
+    Description: "Helm: agentbox.config.aws.maintenance_role_arn"
+    Value: !GetAtt MaintenanceRole.Arn
+  RelayIssuer:
+    Description: The relay issuer; must equal <agentbox public URL>/relay.
+    Value: !Sub "https://${PublicHost}/relay"
+  BucketName:
+    Condition: MakeBucket
+    Description: S3 bucket for browser recordings and exports (configure it on the AgentCore browser resource).
+    Value: !Ref Bucket

@@ -1,0 +1,213 @@
+ 
+ Foundry Labs Seller Profile | AWS Marketplace 
+ Agent Mode 
+ English 
+ Sign in 
+ or Create a new account 
+ About 
+ Categories 
+ Delivery Methods 
+ Solutions 
+ Resources 
+ Become a Channel Partner 
+ Sell in AWS Marketplace 
+ Amazon Web Services Home 
+ Help 
+ AWS Marketplace 
+ ... 
+ Search 
+ Foundry Labs 
+ AWS Marketplace 
+ Search 
+ Foundry Labs 
+ Foundry Labs 
+ Visit the Foundry Labs website   
+ Forge connects AI agents to industrial equipment from any manufacturer in 30 seconds. No integration project. No six-month timeline. 18 OEM families, 14 protocols, 16,908 verified field mappings, one universal schema. The average industrial AI project wastes 58% of its budget on integration before any AI touches the equipment. Forge eliminates that line item entirely. Assay adds cross-platform agent trust scoring computed from verified operational outcomes, not claims.
+AWS Marketplace Blog 
+AWS Partners LinkedIn 
+AWS on X 
+ Solutions 
+ AI Agents & Tools 
+ AWS Well-Architected 
+ Business Applications 
+ CloudOps 
+ Data & Analytics 
+ Data Products 
+ DevOps 
+ Digital Sovereignty 
+ Generative AI 
+ Infrastructure Software 
+ Internet of Things 
+ Machine Learning 
+ Managed Services Providers 
+ Migration 
+ Security 
+ Advertising & Marketing 
+ Energy 
+ Financial Services 
+ Healthcare 
+ Industrial 
+ Life Sciences 
+ Media & Entertainment 
+ Nonprofit 
+ Public Health 
+ Public Sector 
+ Retail 
+ Sustainability 
+ Telecommunications 
+ AWS Control Tower 
+ AWS PrivateLink 
+ Pre-trained Amazon SageMaker Models 
+ Ad Tech 
+ Ad Verification 
+ Audience Measurement 
+ Brand Safety 
+ Contextual Targeting 
+ Curation 
+ Data Enrichment 
+ Fraud Detection 
+ Traffic Shaping 
+ AI Agents & Tools 
+ AI Security 
+ Content Creation 
+ Customer Experience Personalization 
+ Customer Support 
+ Data Analysis 
+ Finance & Accounting 
+ IT Support 
+ Legal & Compliance 
+ Observability 
+ Procurement & Supply Chain 
+ Quality Assurance 
+ Research 
+ Sales & Marketing 
+ Scheduling & Coordination 
+ Software Development 
+ Business Applications 
+ Blockchain 
+ Collaboration & Productivity 
+ Contact Center 
+ Content Management 
+ CRM 
+ eCommerce 
+ eLearning 
+ Human Resources 
+ IT Business Management 
+ Project Management 
+ Cloud Operations 
+ Cloud Financial Management 
+ Cloud Governance 
+ Data Products 
+ Automotive Data 
+ Environmental Data 
+ Financial Services Data 
+ Gaming Data 
+ Healthcare & Life Sciences Data 
+ Manufacturing Data 
+ Media & Entertainment Data 
+ Public Sector Data 
+ Resources Data 
+ Retail, Location & Marketing Data 
+ Telecommunications Data 
+ DevOps 
+ Agile Lifecycle Management 
+ Application Development 
+ Application Servers 
+ Application Stacks 
+ Continuous Integration and Continuous Delivery 
+ Infrastructure as Code 
+ Issue & Bug Tracking 
+ Log Analysis 
+ Monitoring 
+ Source Control 
+ Testing 
+ Industries 
+ Automotive 
+ Education & Research 
+ Energy 
+ Financial Services 
+ Healthcare & Life Sciences 
+ Industrial 
+ Media & Entertainment 
+ Infrastructure Software 
+ Backup & Recovery 
+ Data Analytics 
+ High Performance Computing 
+ Migration 
+ Network Infrastructure 
+ Operating Systems 
+ Security 
+ Storage 
+ IoT 
+ Analytics 
+ Applications 
+ Device Connectivity 
+ Device Management 
+ Device Security 
+ Industrial IoT 
+ Smart Home & City 
+ Machine Learning 
+ Audio 
+ Computer Vision 
+ Data Labeling Services 
+ Generative AI 
+ Human Review Services 
+ Image 
+ Intelligent Automation 
+ ML Solutions 
+ Natural Language Processing 
+ Speech Recognition 
+ Structured 
+ Text 
+ Video 
+ Professional Services 
+ Assessments 
+ Implementation 
+ Managed Services 
+ Premium Support 
+ Training 
+ Resources 
+ All resources 
+ Developer tools & tutorials 
+ Blog 
+ Events & webinars 
+ Analyst reports 
+ Customer success stories 
+ Buyer guide 
+ Frequently asked questions 
+ Sell in AWS Marketplace 
+ Management Portal 
+ Sign up as a Seller 
+ Seller Guide 
+ Partner Application 
+ Partner Success Stories 
+ About 
+ What is AWS Marketplace? 
+ Why AWS Marketplace? 
+ Get started in AWS Marketplace 
+ Procurement options 
+ Cost management tools 
+ Governance & control features 
+ Free trials 
+ Sell in AWS Marketplace 
+ Featured Categories 
+ SaaS Subscriptions 
+ Windows Server 
+ Manage Your Account 
+ Management Console 
+ Billing & Cost Management 
+ Subscribe to Updates 
+ Personal Information 
+ Payment Method 
+ AWS Identity & Access Management 
+ Security Credentials 
+ Request Service Limit Increases 
+ Contact Us 
+ AWS Marketplace is hiring!
+ Amazon Web Services (AWS) is a dynamic, growing business unit within Amazon.com. We are currently hiring Software Development Engineers, Product Managers, Account Managers, Solutions Architects, Support Engineers, System Engineers, Designers and more. Visit our Careers page to learn more.
+ Amazon Web Services is an Equal Opportunity Employer.
+ AWS Terms 
+ Privacy Policy 
+ Cookie Consent 
+ ©2012-2026, Amazon Web Services, Inc. or its affiliates. All rights reserved.
+ 

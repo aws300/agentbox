@@ -1,0 +1,89 @@
+# agentbox declarative configuration: trusted issuers and their claim mappings, environments,
+# toolsets, agents, quotas, the relay signer and the AWS roles. Unknown keys are an error.
+# Reference: internal/config. Design: docs/architecture.zh.md.
+#
+# This file is a local-development example: a dev signing key and the process's own AWS
+# credentials. A deployment sets relay.kms_key_id and aws.data_plane_role_arn instead
+# (charts/values.yaml renders them).
+server:
+  public_url: http://localhost:8080
+  # Separate domain for ports inside boxes, e.g. sandbox.example.net. Empty: off.
+  sandbox_domain: ""
+  # Base address of the view page (viewer/). Empty: Live View off.
+  view_page_url: ""
+  mcp:
+    protocol_versions: ["2026-07-28"]
+
+issuers:
+  # One entry per authorization server. Only an administrator who has confirmed that one
+  # project is one tenant may use project_id as the partition (architecture §5.4).
+  - name: example
+    issuer: https://auth.example.com
+    discovery: https://auth.example.com/.well-known/openid-configuration
+    audience: http://localhost:8080
+    algorithms: [RS256]
+    max_token_ttl: 1h
+    access_token: {absent: [at_hash, cnf.jkt]}
+    partition: [project_id]
+    owner: {subject: sub, actor: act.sub}
+    principal_kinds:
+      user: {absent: [act, workload]}
+      delegated: {equals: {act.kind: agent}, required: [act.sub], absent: [workload]}
+      workload: {required: [workload.iss, workload.sub, workload.idp], absent: [act]}
+    attributes:
+      dept: {claim: departments, type: string_set}
+    aws_tags: {Project: project_id}
+    quota_key: [project_id]
+
+policy:
+  files: [configs/policies/default.cedar]
+
+relay:
+  dev_key: true
+  # kms_key_id: arn:aws:kms:us-west-2:111122223333:key/...
+  algorithm: RS256
+
+aws:
+  region: us-west-2
+  credential_mode: ambient
+  # data_plane_role_arn: arn:aws:iam::111122223333:role/agentbox-data-plane
+  # maintenance_role_arn: arn:aws:iam::111122223333:role/agentbox-maintenance
+
+environments:
+  # Python, JS/TS and shell on the AWS-managed interpreter. No network access.
+  - name: code
+    backend: code_interpreter
+    version: "1"
+    description: Python, JavaScript/TypeScript and shell. No network access.
+    code_interpreter: {identifier: aws.codeinterpreter.v1}
+    max_session_ttl: 8h
+    default_idle_timeout: 15m
+  # The AWS-managed browser.
+  - name: browser
+    backend: browser
+    version: "1"
+    browser: {identifier: aws.browser.v1}
+    max_session_ttl: 1h
+  # A custom image on Runtime v2 (images/base). Uncomment after creating the runtime.
+  # - name: tools
+  #   backend: runtime
+  #   version: "1"
+  #   description: Custom image with git and ffmpeg.
+  #   runtime:
+  #     arn: arn:aws:bedrock-agentcore:us-west-2:111122223333:runtime/agentbox_tools-abc
+  #     qualifier: DEFAULT
+  #     daemon: command
+
+search:
+  enabled: true
+
+toolsets: []
+agents: []
+
+quotas:
+  max_boxes: 20
+  max_browsers: 5
+  search_per_second: 2
+  search_burst: 5
+  name_retention: 10m
+  create_wait: 20s

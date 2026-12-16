@@ -1,0 +1,42 @@
+{{- $fullname := include "agentbox.fullname" . }}
+# agentbox.yaml: issuers, environments, toolsets, agents, quotas, relay, AWS roles
+# (backend/internal/config). Read from AGENTBOX_CONFIG.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-config
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+data:
+  agentbox.yaml: |
+    {{- include "agentbox.configYaml" . | nindent 4 }}
+---
+# Cedar policies, one key per file, mounted at /etc/agentbox/policies.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-policies
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+data:
+  {{- range $name, $text := (.Values.agentbox.policies | default dict) }}
+  {{- if $text }}
+  {{ $name }}: |
+    {{- $text | nindent 4 }}
+  {{- end }}
+  {{- end }}
+{{- if not .Values.agentbox.serverConfig.existingSecret }}
+---
+# configs/config.yaml (common-go: listeners, log, dependencies). A Secret because it holds the
+# Redis DSN. Read from CONFIG_PATH.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $fullname }}-server-config
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  config.yaml: |
+    {{- include "agentbox.serverConfigYaml" . | nindent 4 }}
+{{- end }}

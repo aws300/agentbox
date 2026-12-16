@@ -1,0 +1,42 @@
+# Go stubs for backend/. Run through `make -C protos gen-go`.
+#
+# Every plugin is run with `go tool -C ../backend`, so its version is the one
+# pinned by the tool block of backend/go.mod (and go.sum). Nothing has to be
+# installed on PATH and a local run and CI produce the same bytes. To upgrade a
+# generator, `go get -tool <pkg>@<version>` in backend/ and regenerate.
+version: v2
+
+managed:
+  enabled: true
+  disable:
+    # buf/validate/validate.proto keeps its own go_package (the BSR-generated
+    # module backend/go.mod already depends on).
+    - module: buf.build/bufbuild/protovalidate
+    # google/api/*.proto (the google.api.http annotations) keep theirs too:
+    # google.golang.org/genproto/googleapis/api, which grpc-gateway's runtime
+    # (a common-go dependency) already links.
+    - module: buf.build/googleapis/googleapis
+  override:
+    - file_option: go_package_prefix
+      value: github.com/aws300/agentbox/backend/pkg/pb
+
+plugins:
+  # Messages.
+  - local: ["go", "tool", "-C", "../backend", "protoc-gen-go"]
+    out: ../backend/pkg/pb
+    opt: paths=source_relative
+
+  # Native gRPC server/client stubs (the :8081 port and the service interfaces
+  # the implementations satisfy).
+  - local: ["go", "tool", "-C", "../backend", "protoc-gen-go-grpc"]
+    out: ../backend/pkg/pb
+    opt: paths=source_relative
+
+  # connect-go v2 handlers/clients: Connect, gRPC-Web and gRPC on the HTTP port,
+  # registered on grpcmux's Server.ConnectServer().
+  - local: ["go", "tool", "-C", "../backend", "protoc-gen-connect-go"]
+    out: ../backend/pkg/pb
+    opt: paths=source_relative
+
+# No TypeScript plugin: the frontend speaks Connect's JSON protocol over fetch and
+# hand-writes the message shapes it uses (frontend/src/api/types.ts).

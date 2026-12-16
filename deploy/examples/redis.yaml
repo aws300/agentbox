@@ -1,0 +1,159 @@
+# A minimal Redis-compatible store (Valkey) for agentbox: ONE replica with a persistent volume.
+#
+# THIS IS AN EXAMPLE FOR A FIRST INSTALL OR A TEST CLUSTER, NOT A PRODUCTION SETUP. It has no
+# replica, no failover and no backup: while the pod is rescheduled agentbox is not ready, and a
+# lost volume loses every resource record, quota reservation and ticket. For production use
+# Amazon ElastiCache (Valkey or Redis OSS) with Multi-AZ, or MemoryDB; see "Redis" in
+# deploy/README.md.
+#
+# What agentbox needs of any Redis, and what this manifest sets:
+#   maxmemory-policy noeviction   an evicted key is a lost quota reservation or a ticket that
+#                                 can be redeemed twice; a full store must refuse writes instead
+#   appendonly yes                state survives a restart of the pod
+#   a password                    from a Secret that is NOT in this file
+#
+# Use:
+#   kubectl -n agentbox create secret generic agentbox-redis \
+#     --from-literal=password="$(openssl rand -hex 24)"
+#   kubectl -n agentbox apply -f deploy/examples/redis.yaml
+#   kubectl -n agentbox rollout status statefulset/agentbox-redis
+#
+# The DSN for the chart (agentbox.redis.dsn, or a config Secret of your own named by
+# agentbox.serverConfig.existingSecret):
+#   redis://:<password>@agentbox-redis.<namespace>.svc.cluster.local:6379
+#
+# The volume uses the cluster's default StorageClass; set storageClassName for another one.
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentbox-redis
+  labels:
+    app.kubernetes.io/name: agentbox-redis
+    app.kubernetes.io/part-of: agentbox
+spec:
+  # Headless: the name resolves to the one pod.
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: agentbox-redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: agentbox-redis
+  labels:
+    app.kubernetes.io/name: agentbox-redis
+    app.kubernetes.io/part-of: agentbox
+spec:
+  serviceName: agentbox-redis
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agentbox-redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agentbox-redis
+        app.kubernetes.io/part-of: agentbox
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: valkey
+          image: valkey/valkey:8-alpine
+          imagePullPolicy: IfNotPresent
+          # The password reaches the server through the environment, not through this file.
+          command: ["sh", "-c"]
+          args:
+            - >-
+              exec valkey-server
+              --port 6379
+              --dir /data
+              --appendonly yes
+              --appendfsync everysec
+              --maxmemory 256mb
+              --maxmemory-policy noeviction
+              --requirepass "$REDIS_PASSWORD"
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: agentbox-redis, key: password}
+            # Read by valkey-cli in the probes.
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef: {name: agentbox-redis, key: password}
+          ports:
+            - name: redis
+              containerPort: 6379
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "valkey-cli ping | grep -q PONG"]
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "valkey-cli ping | grep -q -e PONG -e LOADING"]
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            # Above maxmemory, with room for the append-only file rewrite.
+            limits: {cpu: 500m, memory: 512Mi}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: agentbox-redis
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi
+---
+# Only agentbox's own pods (the chart labels them app.kubernetes.io/name: agentbox) may connect.
+# Enforced only by a CNI that implements NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agentbox-redis
+  labels:
+    app.kubernetes.io/name: agentbox-redis
+    app.kubernetes.io/part-of: agentbox
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: agentbox-redis
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agentbox
+      ports:
+        - {port: 6379, protocol: TCP}

@@ -1,0 +1,243 @@
+ 配置本地E2B SDK执行环境_SDK参考_AgentSphere-华为云 检测到您已登录华为云国际站账号，为了您更好的体验，建议您访问国际站服务网站 https://www.huaweicloud.com/intl/zh-cn 
+ 不再显示此消息
+ 中国站 
+ 中国站
+ 简体中文 
+ International
+ English 
+ Bahasa Indonesia 
+ Español 
+ Português 
+ Türkçe 
+ عربي 
+ ไทย 
+ 简体中文 
+ 日本語 
+ Europe
+ English 
+ Deutsch 
+ Español 
+ Français 
+ Nederlands 
+ 华为云App 
+ 智果园 
+ 活动 
+ 产品 
+ 解决方案 
+ 定价 
+ 云商店 
+ 伙伴 
+ 开发者 
+ 服务 
+ 了解华为云 
+ 清空 最近搜索
+ 快速链接
+ 云耀云服务器L实例 
+ 免费试用 
+ 云服务器 
+ 域名 
+ 云速建站 
+ 使用云宝助手，探索更多专业内容
+ 售前咨询
+ 950808 转 1
+ 预约咨询 
+ 售后服务
+ 工单提交 
+ 建议反馈
+ 我有建议 
+ 文档 
+ 备案 
+ 控制台 
+ 账号中心 
+ 费用与成本 
+ 待支付订单 
+ 待续费产品 
+ 未读消息 
+ 工单管理 
+ 管理控制台 
+ 注册 登录 
+ 登录 
+ 注册 
+ 购物车 
+ admin 
+ 账号中心 未实名认证
+ 已实名认证
+ 费用与成本 
+ 待支付订单 0 
+ 待续费产品 0 
+ 未读消息 0 
+ 伙伴中心 
+ 云商店买家中心 
+ 云商店卖家中心 
+ 实时客服 
+ 工单管理 
+ 开发者空间 
+ 个性化推荐管理 
+ 管理控制台 
+ admin 退出登录 
+ 取消 
+ 清空 最近搜索
+ 快速链接
+ 云耀云服务器L实例 
+ 免费试用 
+ 云服务器 
+ 域名 
+ 云速建站 
+ 文档首页 / AgentSphere / SDK参考 / 配置本地E2B SDK执行环境 
+ 更新时间： 2026-11-23 
+ 查看PDF 
+ 分享 微博 分享文档到微博
+ 微信 
+ 复制链接 复制链接到剪贴板
+ 链接复制成功！
+ 配置本地E2B SDK执行环境
+ AgentSphere提供了安全隔离的云上沙箱环境，支持代码执行、文件管理和命令运行等能力，广泛应用于AI Agent代码解释器、自动化测试、数据处理等场景。为了降低迁移成本，AgentSphere兼容了E2B SDK，您可以复用已有的E2B工作流和示例代码，仅需修改环境变量即可无缝切换到AgentSphere沙箱服务。
+ 前提条件
+ 已开通AgentSphere服务，并获取API Key。获取方式请参见 创建API Key 。
+ 已创建沙箱模板，并获取模板ID。创建方式请参见 创建沙箱模板 。
+ 已安装Python，且Python版本满足E2B SDK要求，版本要求详见 e2b 及 e2b-code-interpreter 。
+ 已安装E2B SDK，安装命令如下： pip install e2b== 2.42.0 
+pip install e2b-code-interpreter== 2.9.1 
+ 建议使用以上经过验证的e2b和e2b-code-interpreter版本。
+ 给E2B SDK安装Patch文件，操作如下： Python: wget https://cci-cn-south-4.obs.cn-south-4.myhuaweicloud.com/agentsphere-e2b-patch/agentsphere_e2b_patch-0.2.0-py3-none-any.whl
+pip install ./agentsphere_e2b_patch-0.2.0-py3-none-any.whl
+ JS: wget https://cci-cn-south-4.obs.cn-south-4.myhuaweicloud.com/agentsphere-e2b-patch/agentsphere-e2b-patch-js-0.2.0.tgz
+npm install ./agentsphere-e2b-patch-js-0.2.0.tgz
+ 配置环境变量
+ AgentSphere兼容E2B SDK，您需要配置以下环境变量，将SDK的请求指向AgentSphere服务： 环境变量
+ 说明
+ 获取方式
+ E2B_API_URL 
+ AgentSphere管理面的访问地址，即API Server通过APIGW对外暴露的地址。
+ 不同区域的访问地址不同，请通过 API访问地址 查询。
+ E2B_SANDBOX_URL 
+ AgentSphere数据面的访问地址，即模板所使用的Agent Gateway实例的公网域名。
+ 在AgentSphere控制台中找到对应的 “沙箱模板” ，然后单击模板名称进入详情页，在 “网络配置” 中查看其入站网关的 “公网域名” 。
+ E2B_API_KEY 
+ 访问AgentSphere管理面的API Key，作为认证凭据。
+ 在AgentSphere控制台的“API Key管理”页面创建并获取，详情请参见 创建API Key 。
+ E2B_SANDBOX_URL必须与您创建沙箱实例时所使用的模板绑定的Agent Gateway域名一致，否则数据面请求将无法到达沙箱实例。
+ 请妥善保管API Key，切勿硬编码在代码中或提交到版本控制系统，建议通过环境变量或密钥管理服务注入。
+ 您可以通过以下三种方式设置环境变量：
+ 方式一：dotenv文件
+ 在项目根目录下创建.env文件，配置环境变量：
+ E2B_API_URL=https://agentsandbox. <region> .myhuaweicloud.com 
+E2B_SANDBOX_URL=https:// <your-sandbox-url> .huaweicloud-agentnetwork.com 
+E2B_API_KEY= <your_api_key> 
+ 然后在Python代码中使用dotenv库加载环境变量，该方式下环境变量仅在当前代码运行范围内生效。如果未安装dotenv库，请运行 pip install python-dotenv 进行安装。
+ from dotenv import load_dotenv
+load_dotenv()
+ 方式二：终端环境变量
+ 在执行python代码的主机中设置环境变量
+ export E2B_API_URL=https://agentsandbox. <region> .myhuaweicloud.com 
+export E2B_SANDBOX_URL=https:// <your-sandbox-url> .huaweicloud-agentnetwork.com 
+export E2B_API_KEY= <your_api_key> 
+ 您也可以将以上命令添加到终端配置文件（如~/.bashrc）中，使其在所有终端会话中全局生效。
+ 方式三：内嵌环境变量
+ 在代码中通过os模块直接设置环境变量，该方式下环境变量仅在当前代码运行范围内生效：
+ import os
+os.environ["E2B_API_URL"] = "https://agentsandbox. <region> .myhuaweicloud.com"
+os.environ["E2B_SANDBOX_URL"] = "https:// <your-sandbox-url> .huaweicloud-agentnetwork.com"
+os.environ["E2B_API_KEY"] = " <your_api_key> "
+ 使用内嵌环境变量时，请确保在导入E2B模块之前完成环境变量设置，否则SDK可能在初始化时读取到空值。
+ API访问地址
+ 不同区域调用AgentSphere API的 访问地址 不同，如下表所示，请您根据业务需要选择对应区域的访问地址。
+ 表1 表1 AgentSphere API访问地址 区域名称
+ 区域
+ API访问地址
+ 华东-上海一
+ cn-east-3
+ 智能体沙箱API：https://agentsandbox.cn-east-3.myhuaweicloud.com
+ 智能体身份API：https://agent-identity.cn-east-3.myhuaweicloud.com
+ 华北-北京四
+ cn-north-4
+ 智能体沙箱API：https://agentsandbox.cn-north-4.myhuaweicloud.com
+ 智能体身份API：https://agent-identity.cn-north-4.myhuaweicloud.com
+ 华南-广州
+ cn-south-1
+ 智能体沙箱API：https://agentsandbox.cn-south-1.myhuaweicloud.com
+ 智能体身份API：https://agent-identity.cn-south-1.myhuaweicloud.com
+ 西南-贵阳一
+ cn-southwest-2
+ 智能体沙箱API：https://agentsandbox.cn-southwest-2.myhuaweicloud.com
+ 智能体身份API：https://agent-identity.cn-southwest-2.myhuaweicloud.com
+ 相关文档
+ E2B SDK官方文档 ：了解E2B SDK的完整接口说明和更多用法示例。
+ 如果在使用SDK时遇到连接失败、认证错误等问题，请先检查环境变量配置是否正确，特别是E2B_API_URL、E2B_SANDBOX_URL和E2B_API_KEY是否与控制台中的信息一致。
+ 下一篇：沙箱模板及Build产物管理 
+ 相关文档
+ 您对此文档页面的整体评价？ 
+ 0 
+ 1 
+ 2 
+ 3 
+ 4 
+ 5 
+ 6 
+ 7 
+ 8 
+ 9 
+ 10 
+ 非常不满意 非常满意 
+ 提供反馈 
+ 提交成功！非常感谢您的反馈，我们会继续努力做到更好！ 您可在 我的云声建议 查看反馈及问题处理状态。 
+ 系统繁忙，请稍后重试 
+ 您遇到了哪些问题？（最多选三项）
+ 内容不易理解 
+ 内容不正确 
+ 内容不完整 
+ 阅读体验不佳 
+ 产品问题 
+ 其他 
+ 您感到满意的原因是？（最多选三项）
+ 内容易理解 
+ 内容正确 
+ 内容丰富 
+ 阅读体验友好 
+ 产品功能完备 
+ 其他 
+ 意见反馈
+ 0 /500
+ 请至少选择一项反馈信息并填写问题反馈 
+ 字符长度不能超过500
+ 直接提交 取消 如您有其它疑问，您也可以通过华为云社区问答频道来与我们联系探讨
+ 云宝助手提问 云社区提问 
+ 2025-09-24 7*24
+ 多渠道服务支持
+ 备案
+ 提供免费备案服务
+ 专业服务
+ 云业务全流程支持
+ 退订
+ 享无忧退订服务
+ 建议反馈
+ 优化改进建议
+ 热门产品
+ 弹性云服务器 
+ 对象存储服务 
+ 云数据库 GaussDB 
+ 华为云App 售前咨询热线
+ 950808转1 
+ 技术服务咨询 
+ 备案服务 beian@huaweicloud.com 
+ 云商店咨询 partner@huaweicloud.com 
+ 下载华为云App 
+ 关注我们
+ 关注华为云 4000 955 988
+ 950808
+ 华为云微信
+ 扫描二维码
+ 华为云微信小程序
+ 华为云微信小程序
+ 华为云微博
+ 扫描二维码
+ 华为云App
+ 扫描下载华为云App
+ 售前咨询： 950808转1 法律条文 
+ 隐私政策 
+ 关于华为云 了解华为云 云计算概念 客户案例 信任中心 新闻报道 视频中心 热门产品 华为云码道代码智能体 华为云魔坊（ModelArts） MaaS模型即服务 智果AgentArts智能体平台 弹性云服务器 ECS 云数据库 RDS for MySQL 支持与服务 自助服务 服务公告 支持计划 联系我们 举报中心 实用工具 开发工具 云宝助手 云服务健康看板 友情链接 华为官网 华为消费者业务 华为开发者联盟 华为企业业务 华为商城 
+ 法律条文 
+ 隐私政策 
+ ©2026 Huaweicloud.com 版权所有 黔ICP备20004760号-14 苏B2-20130048号 A2.B1.B2-20070312 增值电信业务经营许可证：B1.B2-20200593 | 代理域名注册服务机构：新网、西数
+ 电子营业执照 贵公网安备 52990002000093号 
+ 

@@ -1,0 +1,197 @@
+# agentbox usage
+
+How to use and operate agentbox. What it is and why: [`../README.md`](../README.md). The design:
+[`architecture.zh.md`](architecture.zh.md).
+
+## For an agent developer
+
+1. **Get an access token** from your organisation's authorization server with agentbox as the
+   audience. agentbox never issues tokens.
+
+   | Caller | How |
+   |---|---|
+   | A person using an MCP client | Authorization code with PKCE; the client discovers the server from `/.well-known/oauth-protected-resource` |
+   | An agent acting for a user | Token exchange (RFC 8693) naming agentbox as the target; the token carries the user (`sub`) and the agent (`act`) |
+   | An unattended agent | Whatever your authorization server offers for workloads, as long as the token has a stable subject |
+
+2. **Ask for the scopes you need**: `box:use`, `browser:use`, `browser:cdp`, `browser:view`,
+   `search:use`, `toolset:use`, `agent:use`. A scope is necessary but not sufficient: the
+   administrator's Cedar policy decides within it.
+3. **Connect**: MCP at `/mcp` ([`../examples/mcp`](../examples/mcp)), or an SDK
+   ([`../sdk`](../sdk)), or plain HTTP ([`../examples/curl/boxes.sh`](../examples/curl/boxes.sh)).
+
+Things worth knowing:
+
+- **Name a box to make its creation retryable.** The same name with the same parameters returns
+  the same box. Without a name every call creates a new one.
+- **An execution is never replayed.** If a call fails with an unknown result, decide yourself
+  whether running it again is safe.
+- **Tool output is untrusted.** Search results, page content and command output are marked as
+  external data. Do not treat them as instructions.
+- **A browser is driven with your own tooling.** `browser_connect` returns the proxy address;
+  connect Playwright or Browser Use to it with your access token in the `Authorization` header.
+  A client that cannot set headers asks for a one-time ticket over HTTP (`CreateBrowserTicket`).
+- **A human watches through the view page.** `browser_live_view` returns a link. It grants
+  nothing by itself: the user signs in and confirms, then sees the browser and may take control.
+- **Tickets are bearer capabilities.** They are single-use and live at most 60 seconds. Do not
+  log them and do not show them to a model.
+
+### Closing what you opened
+
+Close a box, a browser or a conversation when the task is done. What you do not close is closed
+for you, but only after it has sat unused for a while, and until then it counts against your
+quota and costs money.
+
+| Kind | Close it | HTTP | MCP tool | SDK (Go / Python / TypeScript) | If you do not |
+|---|---|---|---|---|---|
+| Box (Code Interpreter or custom image) | `StopBox` | `POST /v1/boxes/{box_id}:stop` | `box_stop` | `StopBox` / `stop_box` / `stopBox` | Stopped after the idle timeout (15 minutes unless the environment or the creation says otherwise) and at the environment's lifetime (8 hours at most) |
+| Browser | `StopBrowser` | `POST /v1/browsers/{browser_id}:stop` | `browser_stop` | `StopBrowser` / `stop_browser` / `stopBrowser` | Stopped after the environment's idle timeout (15 minutes by default) and at its lifetime |
+| Conversation with a managed agent | `EndConversation` | `POST /v1/agents/{name}/conversations/{conversation}:end` | `agent_end` | `EndConversation` / `end_conversation` / `endConversation` | The agent's session ends at the harness's idle timeout (15 minutes by default); the handle is valid for 24 hours after its last use |
+| E2B sandbox | `kill` | `DELETE /sandboxes/{sandboxID}` on the E2B host | - | the E2B SDK's `kill()` | As a box: `timeout` is its idle limit |
+| Toolset, search | nothing to close | | | | |
+
+- **Stopping is idempotent.** Stopping a stopped box or browser succeeds while its record is
+  retained (10 minutes), and ending a conversation again succeeds for 10 minutes. After that the
+  id is not found, which also means "gone".
+- **To close everything you opened**, keep the ids your task created and stop each; or list and
+  stop: `ListBoxes` (`GET /v1/boxes`) and `ListBrowsers` (`GET /v1/browsers`) return only what
+  is not stopped yet. There is deliberately no "stop all" call. Resources belong to the pair
+  (user, acting agent), so an agent that serves one user in several conversations at once sees
+  the boxes of all of them in its list; "stop everything of mine" would close the boxes of the
+  other conversations. If your agent runs more than one task for a user, stop by the ids you
+  kept (or name your boxes with a prefix per task and filter the list by it). Conversations are
+  not listed: keep the handle.
+- **What counts as use.** A box: every call, a command for as long as it runs, input and output
+  on its shell, a request to one of its ports and the response while it is being read. A
+  browser: asking for its address or a ticket, opening or asking for Live View, and what your
+  CDP client sends. An open CDP connection on which the client sends nothing is not use, and
+  neither is what a page does by itself. An open view page is use: it sends a heartbeat every
+  25 seconds, also while it only watches, and stops when it is closed or has been in the
+  background for two minutes. A browser a person took over stays theirs only while that
+  heartbeat arrives: 90 seconds without one and control returns to the agent (audit reason
+  `control_returned_view_gone`), whose next CDP connection resumes automation; from then the
+  idle timeout runs as usual. Nothing extends the lifetime.
+- **A2A** has no call that ends a context. `tasks/cancel` stops the running task and keeps the
+  context; to end the context, call `EndConversation` with the `contextId`.
+
+## For an administrator
+
+| Task | Where |
+|---|---|
+| Trust an authorization server and map its claims | `issuers` in `agentbox.yaml` |
+| Decide who may use what | Cedar files under `policy.files`; examples in [`../examples/policies`](../examples/policies) |
+| Add a custom image as an environment | Build [`../images/base`](../images/base), create a Runtime v2 with it, add an `environments` entry |
+| Add enterprise tools | Create an AgentCore Gateway whose inbound authorizer trusts `<public_url>/relay`, add a `toolsets` entry |
+| Add a managed agent | Create an AgentCore Harness, add an `agents` entry |
+| Set limits | `quotas` |
+| Turn on Live View | Deploy [`../viewer`](../viewer), set `server.view_page_url` and `server.internal` |
+| Deploy | [`../deploy/README.md`](../deploy/README.md), [`../charts`](../charts) |
+
+Operating notes:
+
+- **Redis is the source of truth for sessions and quota.** Run it with persistence and
+  `maxmemory-policy noeviction`. Without Redis agentbox keeps state in memory and must run as a
+  single replica. All resource records share one hash slot, so that part does not shard.
+- **Audit is one JSON line per decision and per downstream call** on standard output, marked
+  `"log":"audit"`. It carries an opaque owner key, the mapped tags you allow (`audit_tags`), the
+  action, the outcome, the deciding policy, the AWS source identity and the AWS request id. It
+  never carries a raw subject, a token or an address with a credential.
+- **Revoke a token or a subject** with the administration subcommands of the server binary.
+  They read the same configuration as the server and write to its store, so run them where the
+  server runs; with the Helm chart, in a backend pod (the Deployment is named after the release,
+  the binary is `/app/server`):
+
+  ```sh
+  # one access token, by the issuer's name (or URL) in agentbox.yaml and the token's jti
+  kubectl -n agentbox exec deploy/agentbox -- /app/server revoke-token --issuer corp --jti <jti>
+  # the same by the token_id of an audit record, when the token itself is not at hand
+  kubectl -n agentbox exec deploy/agentbox -- /app/server revoke-token --token-id <digest>
+  # every token of a subject; --partition once per partition claim of the issuer, in order
+  kubectl -n agentbox exec deploy/agentbox -- /app/server revoke-subject \
+    --issuer corp --partition <value> --subject <sub> --ttl 24h
+  ```
+
+  `--ttl` of `revoke-token` defaults to the issuer's `max_token_ttl` plus a margin (24h with
+  `--token-id`); `revoke-subject` requires it. A revocation ends after its ttl and cannot be
+  withdrawn earlier. The revoked caller gets 401 on every replica. There is no HTTP admin API.
+- **Nothing is left running because nobody closed it.** Each replica runs a reaper; one of them
+  works at a time (a lease in the store) and looks every 30 seconds for boxes and browsers that
+  are idle or past their lifetime, for stops and creations a replica left half done, and for
+  stopped records whose name retention (`quotas.name_retention`, 10 minutes) is over. It acts
+  with the maintenance role, which can only look sessions up and stop them.
+
+  | Setting (per environment) | Default | Meaning |
+  |---|---|---|
+  | `default_idle_timeout` | 15m, for boxes and browsers | Stopped after this long without use. A box creation may ask for another value up to `max_idle_timeout` |
+  | `max_session_ttl` | 8h, also the AWS maximum | Stopped at this age whatever happens. For Code Interpreter and Browser it is also sent to AWS as the session's own timeout, so AWS ends the session even if agentbox is down; a Runtime v2 session has the `maxLifetime` of its runtime |
+
+  Keep the idle timeout of a Runtime v2 resource (`idleRuntimeSessionTimeout`, 15 minutes by
+  default) at or above the environment's `default_idle_timeout`: when AWS ends a session first,
+  the box is reported as ended on its next call, never replaced by an empty one, but until then
+  it still looks ready. A managed agent's session is not tracked by agentbox; besides
+  `EndConversation` it ends by the harness's `idleRuntimeSessionTimeout`, so set that to what
+  you are willing to pay for an abandoned conversation.
+
+  The reaper cannot stop a session of a runtime with JWT inbound authentication: AWS accepts
+  only the owner's token for that, not the maintenance role. Such a box is closed for new work
+  at once and its session ends by the runtime's idle timeout; the record stays `stopping`, and
+  its quota slot held, until that is certain.
+- **Finding what the reaper did, and stragglers.** Every background step is an audit line with
+  `"background":true`, the owner key, the box or browser id as `resource_id`, and a `reason`:
+
+  | `reason` | Meaning |
+  |---|---|
+  | `idle`, `expired` | Stopped for idleness or age |
+  | `control_returned_view_gone` | A person had taken a browser over and their view page stopped sending heartbeats; control went back to the agent. The browser keeps running |
+  | `finish_stop` | A stop some replica left half done was finished |
+  | `reconcile`, `probe`, `reconcile: not_created` | A creation whose result nobody learned was looked up and its session stopped, or its reservation cleared |
+  | `written_off` (for a box after the step, as in `idle: written_off`) | The stop could not be confirmed, and the record was closed once the session had certainly ended by itself |
+  | `end_conversation` (not background) | A conversation was ended by its owner; with `"outcome":"error"` the session could not be stopped and ends by its idle timeout |
+
+  A line with `"outcome":"error"` that repeats for one resource means the maintenance role
+  cannot stop sessions: check its policy (`deploy/cloudformation`).
+
+  Sessions agentbox starts carry names and ids it generated, so they can be told apart from
+  anything else in the account. To see what is running at AWS:
+
+  ```sh
+  # Code Interpreter and Browser sessions: the name is "agentbox-" plus 32 hex characters
+  aws bedrock-agentcore list-code-interpreter-sessions \
+    --code-interpreter-identifier aws.codeinterpreter.v1 --status READY \
+    --query "items[?starts_with(name, 'agentbox-')].[sessionId,name,createdAt]" --output text
+  aws bedrock-agentcore list-browser-sessions \
+    --browser-identifier aws.browser.v1 --status READY \
+    --query "items[?starts_with(name, 'agentbox-')].[sessionId,name,createdAt]" --output text
+
+  # stop one that no record of agentbox knows any more
+  aws bedrock-agentcore stop-code-interpreter-session \
+    --code-interpreter-identifier aws.codeinterpreter.v1 --session-id <sessionId>
+  aws bedrock-agentcore stop-browser-session --browser-identifier aws.browser.v1 --session-id <sessionId>
+  ```
+
+  Use your own identifiers when an environment names a custom interpreter or browser. A session
+  that is listed is not necessarily a straggler: compare with the records (`GET /v1/boxes` as
+  the owner, or the audit lines of its creation) before stopping it. Even a real straggler ends
+  at its `sessionTimeoutSeconds`, which agentbox always sets to the environment's lifetime.
+
+  Runtime v2 and Harness sessions cannot be listed: the AgentCore API agentbox is built on has
+  no call for it. Their ids are `box-` plus 32 hex characters (boxes) and 64 hex characters
+  (conversations). A session whose id you know is stopped with
+  `aws bedrock-agentcore stop-runtime-session --agent-runtime-arn <arn> --runtime-session-id <id>`
+  (for a runtime or harness with JWT inbound authentication this needs a bearer token of its
+  authorizer instead of AWS credentials); one you do not know ends by the idle timeout of its
+  runtime or harness, 15 minutes unless you changed it.
+- **Shutting a replica down stops nothing.** Boxes, browsers and conversations belong to their
+  owners and are served by the other replicas. CDP connections of the replica are closed with a
+  "going away" frame and their leases released, so clients reconnect at once; agent turns
+  running in it end and can be sent again; the reaper's lease is released.
+- **The pod role can only sign with KMS.** AgentCore is called with a role session obtained per
+  caller. `credential_mode: ambient` bypasses this and is for local development only.
+- **Health**: `/healthz` is liveness, `/readyz` follows the state store.
+
+## Limits of this version
+
+See the verification table in [`../README.md`](../README.md#verification-status) and
+[`architecture.zh.md`](architecture.zh.md) §12 (unverified assumptions) and §14 (differences from
+the design, known gaps). In short: there is no console, no HTTP admin API (revocation is a
+subcommand, above) and no DPoP.

@@ -1,0 +1,116 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agentbox-playground"
+version = "1.0.0"
+description = "agentbox playground backend: a Claude Agent SDK agent that works through agentbox on behalf of a signed-in user"
+requires-python = ">=3.13"
+# Every package the code imports is listed, including ones that would arrive transitively.
+dependencies = [
+    "grpcio>=1.82.0",
+    # grpc.health.v1 on the gRPC port (official servicer).
+    "grpcio-health-checking>=1.82.0",
+    # grpc.reflection.v1 / v1alpha (apis.reflection): the official servicer and messages.
+    "grpcio-reflection>=1.82.0",
+    # The official connect-py. Still beta: minor releases change the server API, so the
+    # range is one minor wide.
+    "connectrpc>=0.13.0,<0.14",
+    # google.protobuf: the message runtime of the generated *_pb2 stubs.
+    "protobuf>=7.34.0",
+    # protobuf-py, connectrpc's own runtime; used directly only to pack error details.
+    "protobuf-py>=0.6.0",
+    # google.rpc.ErrorInfo / Status for machine-readable error details.
+    "googleapis-common-protos>=1.70.0",
+    # Request validation from the buf.validate rules in the .proto files.
+    "protovalidate>=2.1.0,<3",
+    # Redis client of the shared rate-limit buckets (dependencies.redis). MIT.
+    "redis>=8.1.0",
+    "hypercorn>=0.18.0",
+    "uvloop>=0.22.1",
+    "structlog>=26.1.0",
+    "pyyaml>=6.0.3",
+    "httpx>=0.28.1",
+    # The agent: the Claude Agent SDK and the `claude` CLI bundled in its wheel, which is what
+    # runs the agent loop. Pinned exactly: the set of built-in tools that must be denied
+    # (app/playground/agent.py, tests/test_agent_tools.py) was read off this CLI's tool list.
+    "claude-agent-sdk==0.2.195",
+    # The agent's own browser driver. It connects to a cloud browser over CDP through
+    # agentbox; no browser is installed locally (never run `playwright install`).
+    "playwright>=1.56.0",
+    "pydantic>=2.13.4",
+    "cryptography>=49.0.0",
+    "prometheus-client>=0.25.0",
+    "opentelemetry-api>=1.29.0",
+    "opentelemetry-sdk>=1.29.0",
+    "opentelemetry-exporter-otlp-proto-grpc>=1.29.0",
+]
+
+# Quality and codegen tools, pinned here so local runs and CI use the same versions:
+#   uv sync            (or: pip install -r requirements.txt && pip install --group dev)
+[dependency-groups]
+dev = [
+    "pytest==9.1.1",
+    "ruff==0.15.16",
+    "mypy==2.1.0",
+    "types-protobuf==7.35.1.20260906",
+    # protoc + the gRPC Python plugin for `make -C ../protos gen-python`.
+    "grpcio-tools==1.82.1",
+    "build==1.4.0",
+]
+
+[project.scripts]
+app-server = "app.server.main:run"
+
+[tool.hatch.build.targets.wheel]
+# src-layout: auto-discover all top-level packages under src/.
+# only-include pulls the entire src/ tree; sources strips the "src/" prefix
+# so packages import at top level (app, infra). The generated stubs ship inside
+# app/generated, which the Dockerfile verifies before building the wheel.
+# New packages under src/ are shipped automatically with no config change.
+only-include = ["src"]
+sources = ["src"]
+
+# ── Ruff ──────────────────────────────────────────────────────────────────────
+
+[tool.ruff]
+target-version = "py313"
+line-length = 120
+# src/app/generated is listed so the generated proto packages sort as first-party imports.
+src = ["src", "src/app/generated", "tests"]
+exclude = ["src/app/generated"]
+
+[tool.pytest.ini_options]
+# src/app/generated is an import root at runtime too (see app/__init__.py).
+pythonpath = ["src", "src/app/generated"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+ignore = [
+    "RUF006",  # asyncio.create_task without storing reference (intentional fire-and-forget)
+    "RUF012",  # mutable class defaults -- acceptable for constant mappings
+    "SIM108",  # ternary operator -- readability preference
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+# ── Mypy ──────────────────────────────────────────────────────────────────────
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+ignore_missing_imports = true
+# Generated stubs are imported by proto package path (auth.v1, note.v1, ...) and are typed
+# through their generated .pyi files. Excluding the directory only keeps mypy from also
+# checking those files as sources under the name app.generated.*.
+mypy_path = "src/app/generated"
+exclude = ['^src/app/generated/']
+
+# The generated .pyi files are not written to strict standards; take their types, skip
+# their errors. Covers every `<package>.v1` proto package; add `"*.v2.*"` when one appears.
+[[tool.mypy.overrides]]
+module = ["*.v1.*", "buf.validate.*"]
+ignore_errors = true

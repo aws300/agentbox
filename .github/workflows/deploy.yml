@@ -1,0 +1,100 @@
+name: Deploy
+
+# Installs released images into an EKS cluster. Manual only: a template for customers never
+# deploys on push. Run Release first; this workflow does not build anything.
+#
+# Configure per GitHub environment (Settings > Environments), so production can require a
+# reviewer:
+#   Variables
+#     AWS_REGION, EKS_CLUSTER       the cluster
+#     AWS_DEPLOY_ROLE_ARN           role assumed with GitHub OIDC; needs an EKS access entry
+#     IMAGE_REPO                    as in Release (default ghcr.io/<owner>/<repo>)
+#     HELM_VALUES_FILE              your values file in this repository (issuers, environments,
+#                                   toolsets, agents, policies), e.g. deploy/values/production.yaml
+#     HELM_RELEASE_NAME, HELM_NAMESPACE   default agentbox / agentbox
+#     HOST, HOST_ALIASES, SANDBOX_DOMAIN, IRSA_ROLE_ARN, SERVICE_ACCOUNT_NAME, REPLICAS,
+#     CREDENTIAL_MODE, DATA_PLANE_ROLE_ARN, MAINTENANCE_ROLE_ARN, KMS_KEY_ARN, RELAY_ALGORITHM,
+#     INTERNAL_TLS_SECRET, INTERNAL_CLIENT_NAMES, VIEWER_HOST, VIEWER_CLIENT_TLS_SECRET,
+#     VIEWER_COOKIE_SECRET
+#                                   optional; see scripts/render-values.sh
+#   Secrets
+#     REDIS_DSN, VIEWER_OIDC_DSN    optional
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment to deploy to
+        required: true
+        default: production
+        type: string
+      sha:
+        description: Full commit SHA whose released images to deploy (default the selected ref)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-${{ github.repository }}-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      SOURCE_SHA: ${{ inputs.sha || github.sha }}
+      IMAGE_REPO: ${{ vars.IMAGE_REPO || format('ghcr.io/{0}', github.repository) }}
+      HELM_RELEASE_NAME: ${{ vars.HELM_RELEASE_NAME || 'agentbox' }}
+      HELM_NAMESPACE: ${{ vars.HELM_NAMESPACE || 'agentbox' }}
+      HELM_VALUES_FILE: ${{ vars.HELM_VALUES_FILE }}
+      HELM_EXTRA_ARGS: --atomic --timeout 10m
+      HOST: ${{ vars.HOST }}
+      HOST_ALIASES: ${{ vars.HOST_ALIASES }}
+      SANDBOX_DOMAIN: ${{ vars.SANDBOX_DOMAIN }}
+      IRSA_ROLE_ARN: ${{ vars.IRSA_ROLE_ARN }}
+      SERVICE_ACCOUNT_NAME: ${{ vars.SERVICE_ACCOUNT_NAME }}
+      REPLICAS: ${{ vars.REPLICAS }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      CREDENTIAL_MODE: ${{ vars.CREDENTIAL_MODE }}
+      DATA_PLANE_ROLE_ARN: ${{ vars.DATA_PLANE_ROLE_ARN }}
+      MAINTENANCE_ROLE_ARN: ${{ vars.MAINTENANCE_ROLE_ARN }}
+      KMS_KEY_ARN: ${{ vars.KMS_KEY_ARN }}
+      RELAY_ALGORITHM: ${{ vars.RELAY_ALGORITHM }}
+      INTERNAL_TLS_SECRET: ${{ vars.INTERNAL_TLS_SECRET }}
+      INTERNAL_CLIENT_NAMES: ${{ vars.INTERNAL_CLIENT_NAMES }}
+      VIEWER_HOST: ${{ vars.VIEWER_HOST }}
+      VIEWER_CLIENT_TLS_SECRET: ${{ vars.VIEWER_CLIENT_TLS_SECRET }}
+      VIEWER_COOKIE_SECRET: ${{ vars.VIEWER_COOKIE_SECRET }}
+    steps:
+      - name: Check inputs
+        shell: bash
+        run: |
+          [[ "${SOURCE_SHA}" =~ ^[0-9a-f]{40}$ ]] || { echo "sha must be a full 40-character commit SHA"; exit 1; }
+          [[ -n "${{ vars.EKS_CLUSTER }}" && -n "${{ vars.AWS_DEPLOY_ROLE_ARN }}" ]] \
+            || { echo "EKS_CLUSTER and AWS_DEPLOY_ROLE_ARN must be set for environment ${{ inputs.environment }}"; exit 1; }
+
+      # The chart and scripts of the same commit as the images.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+
+      - uses: azure/setup-helm@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Kubeconfig
+        run: aws eks update-kubeconfig --name "${{ vars.EKS_CLUSTER }}" --region "${AWS_REGION}"
+
+      - name: Deploy the immutable image tags of the commit
+        env:
+          IMAGE_TAG_SUFFIX: -${{ env.SOURCE_SHA }}
+          REDIS_DSN: ${{ secrets.REDIS_DSN }}
+          VIEWER_OIDC_DSN: ${{ secrets.VIEWER_OIDC_DSN }}
+        run: scripts/deploy.sh deploy

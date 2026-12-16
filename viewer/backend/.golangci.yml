@@ -1,0 +1,84 @@
+version: "2"
+
+linters:
+  default: all
+  disable:
+    # Deprecated linters
+    - gomodguard      # deprecated, replaced by gomodguard_v2
+    - wsl             # deprecated, replaced by wsl_v5
+    # Requires explicit configuration to be useful
+    - depguard        # needs allowlist/denylist config
+    - goheader        # needs file header pattern config
+    - forbidigo       # needs forbidden identifiers config
+    - importas        # needs alias mapping config
+    - tagliatelle     # needs tag naming convention config
+    - varnamelen      # too opinionated for short-scope vars
+    - exhaustruct     # too strict: requires all struct fields initialized
+    - exhaustruct_v5  # v2.15 successor of exhaustruct; same rationale
+    - godox           # blocks TODO/FIXME comments during development
+    - gochecknoglobals  # project intentionally uses package-level vars
+    - gochecknoinits  # project uses init patterns via common-go
+
+  settings:
+    wrapcheck:
+      # Defaults plus the constructors of RPC errors.
+      ignore-sigs:
+        - .Errorf(
+        - errors.New(
+        - errors.Unwrap(
+        - errors.Join(
+        - .Wrap(
+        - .Wrapf(
+        - .WithMessage(
+        - .WithMessagef(
+        - .WithStack(
+        # gRPC statuses are constructed here, not forwarded from a callee.
+        - status.Error(
+        - status.Errorf(
+        - status.Status).Err()
+    errcheck:
+      exclude-functions:
+        - (io.Closer).Close
+        - (*net/http.Response).Body.Close
+        - (net/http.ResponseWriter).Write
+        - (*encoding/json.Encoder).Encode
+        - (*golang.org/x/sync/singleflight.Group).Do
+
+  exclusions:
+    paths:
+      - pkg/pb
+    rules:
+      # Test files: relax linters that are either infeasible or pure noise in
+      # tests. testpackage cannot be satisfied because these tests access
+      # unexported fields/helpers (e.g. Provider internals); the rest are
+      # stylistic rules that add no value to test code.
+      - path: _test\.go$
+        linters:
+          - errcheck
+          - gosec        # hardcoded test creds, unchecked Encode in handlers
+          - goconst      # repeated literals are clearer inline in tests
+          - funlen       # table-ish tests can be long
+          - cyclop       # same: one test walks one scenario end to end
+          - gocyclo      # same
+          - maintidx     # same
+          - lll          # long literal URLs / claim sets read better unbroken
+          - paralleltest # synctest/httptest tests are intentionally serial
+          - testpackage  # tests need access to unexported package internals
+          - noctx        # httptest.NewRequest is fine in tests
+          - revive       # unused-parameter on handler signatures
+          - wsl_v5       # blank-line nitpicks not worth it in tests
+          - nlreturn     # blank-line-before-return nitpick
+          - unparam      # test closure signatures are fixed by callers
+          - usestdlibvars # "GET" literals are clear enough in tests
+          - wrapcheck    # test transports hand errors on to t.Fatal as they are
+          - err113       # one-off error texts in test helpers
+          - ireturn      # helpers return generated client / proto interfaces
+          - noinlineerr  # compact assertions
+          - gocognit     # same as funlen/cyclop: one function walks one scenario
+          - nestif       # same
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+

@@ -1,0 +1,11 @@
+agentbox
+Copyright 2026 The agentbox authors
+
+This product includes interface definitions from the E2B project
+(https://github.com/e2b-dev/infra), licensed under the Apache License,
+Version 2.0. They are in images/base/spec/envd and the code generated from
+them in images/base/gen.
+
+The directory reference/sources/ contains third-party web pages and source
+excerpts saved as research material. They are not covered by this project's
+license and remain under the terms of their respective owners.

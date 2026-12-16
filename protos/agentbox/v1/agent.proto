@@ -1,0 +1,105 @@
+syntax = "proto3";
+
+package agentbox.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+
+option go_package = "github.com/aws300/agentbox/backend/pkg/pb/agentbox/v1;agentboxv1";
+
+// AgentService invokes managed agents (AgentCore Harness) that an administrator defined.
+// The same agents are reachable over A2A at /a2a/agents/{name} and through the MCP tool
+// agent_invoke.
+service AgentService {
+  // ListAgents lists the agents the caller may invoke.
+  rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse) {
+    option (google.api.http) = {get: "/v1/agents"};
+  }
+
+  // InvokeAgent sends one message to an agent and streams its answer. The conversation
+  // handle returned in the first event continues the same conversation; it is only valid
+  // for the caller that received it.
+  rpc InvokeAgent(InvokeAgentRequest) returns (stream InvokeAgentResponse) {
+    option (google.api.http) = {
+      post: "/v1/agents/{name}:invoke"
+      body: "*"
+    };
+  }
+
+  // EndConversation ends a conversation of the caller: its handle stops being valid, a
+  // turn still running on it is cancelled, and the agent's session behind it is stopped.
+  // A handle the caller does not hold answers NOT_FOUND. Ending a conversation that was
+  // just ended succeeds. Without this call a conversation ends by itself: the session at
+  // the harness's idle timeout, the handle 24 hours after its last use.
+  rpc EndConversation(EndConversationRequest) returns (EndConversationResponse) {
+    option (google.api.http) = {
+      post: "/v1/agents/{name}/conversations/{conversation}:end"
+      body: "*"
+    };
+  }
+}
+
+// Agent is a managed agent.
+message Agent {
+  string name = 1;
+  string description = 2;
+}
+
+message ListAgentsRequest {}
+
+message ListAgentsResponse {
+  repeated Agent agents = 1;
+}
+
+message InvokeAgentRequest {
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 63
+    pattern: "^[a-z0-9][a-z0-9-]*$"
+  }];
+  string message = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_bytes: 1048576
+  }];
+  // Optional. Empty starts a new conversation.
+  string conversation = 3 [(buf.validate.field).string.max_len = 64];
+}
+
+message EndConversationRequest {
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 63
+    pattern: "^[a-z0-9][a-z0-9-]*$"
+  }];
+  // The handle from the first event of InvokeAgent.
+  string conversation = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+message EndConversationResponse {
+  // True when the agent's session was stopped by this call. False when it could not be
+  // stopped (or was ended before): the handle is invalid all the same, and a session that
+  // is still there ends at the harness's idle timeout.
+  bool session_stopped = 1;
+}
+
+message InvokeAgentResponse {
+  oneof event {
+    // First event: the handle that continues this conversation.
+    string conversation = 1;
+    // A piece of the answer.
+    string text = 2;
+    // Last event.
+    InvokeAgentDone done = 3;
+  }
+}
+
+// InvokeAgentDone ends an invocation.
+message InvokeAgentDone {
+  // Why the agent stopped, as reported by the harness.
+  string stop_reason = 1;
+  // Set when the invocation failed.
+  string error = 2;
+}

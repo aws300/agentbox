@@ -1,0 +1,53 @@
+# Go stubs for viewer/backend. Run `buf generate` in this directory.
+#
+# Every plugin is run with `go tool -C ../backend`, so its version is the one pinned by the
+# tool block of viewer/backend/go.mod (and go.sum). Nothing but buf has to be installed.
+#
+# Two inputs:
+#
+#   .               the viewer's own packages: auth.v1 (sign-in) and viewer.v1 (the page's API).
+#   ../../protos    agentbox's public protos, of which ONE file is compiled:
+#                   agentbox/v1/view.proto, the internal ViewService the viewer backend calls.
+#                   It is read in place and never copied, so the client stubs cannot drift from
+#                   the source of truth; regenerate after that file changes.
+version: v2
+
+inputs:
+  - directory: .
+  - directory: ../../protos
+    paths:
+      # A path filter is resolved against this directory, not against the input.
+      - ../../protos/agentbox/v1/view.proto
+
+managed:
+  enabled: true
+  disable:
+    # buf/validate/validate.proto keeps its own go_package (the BSR-generated module
+    # viewer/backend/go.mod already depends on).
+    - module: buf.build/bufbuild/protovalidate
+    # google/api/*.proto (the google.api.http annotations) keep theirs too.
+    - module: buf.build/googleapis/googleapis
+  override:
+    # Also rewrites the go_package of agentbox/v1/view.proto, so the viewer gets its own
+    # copy of the stubs and does not import the agentbox backend module.
+    - file_option: go_package_prefix
+      value: github.com/aws300/agentbox/viewer/backend/pkg/pb
+
+plugins:
+  # Messages.
+  - local: ["go", "tool", "-C", "../backend", "protoc-gen-go"]
+    out: ../backend/pkg/pb
+    opt: paths=source_relative
+
+  # Native gRPC stubs: the server interfaces the implementations satisfy, and the REST routes.
+  - local: ["go", "tool", "-C", "../backend", "protoc-gen-go-grpc"]
+    out: ../backend/pkg/pb
+    opt: paths=source_relative
+
+  # connect-go v2: handlers for the HTTP port, and the client of agentbox.v1.ViewService.
+  - local: ["go", "tool", "-C", "../backend", "protoc-gen-connect-go"]
+    out: ../backend/pkg/pb
+    opt: paths=source_relative
+
+# No TypeScript plugin: the frontend speaks Connect's JSON protocol over fetch and hand-writes
+# the message shapes it uses (frontend/src/api/types.ts).

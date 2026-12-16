@@ -1,0 +1,31 @@
+{
+  "compilerOptions": {
+    "jsx": "preserve",
+    "jsxImportSource": "@solidjs/web",
+    "target": "ESNext",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+
+    "allowSyntheticDefaultImports": true,
+    "esModuleInterop": true,
+    "isolatedModules": true,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "verbatimModuleSyntax": true,
+    // TS 7 has no `baseUrl`, and every `paths` entry must start with `./`.
+    "paths": {
+      "@/*": ["./src/*"]
+    },
+
+    "strict": true,
+    "skipLibCheck": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true,
+    "types": ["vite/client"]
+  },
+  // `vite.config.ts`, `build/` and `scripts/` are outside the program: they import `node:*`, and
+  // `@types/node` is not a dependency. Vite transpiles its config without typechecking it, and
+  // the two build modules are plain JavaScript covered by their unit tests.
+  "include": ["src", "file-routes.d.ts", "vitest-setup.ts"]
+}

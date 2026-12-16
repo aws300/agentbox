@@ -1,0 +1,643 @@
+# Default values of the agentbox chart.
+#
+# Every value is documented where it is defined. A deployment needs at least:
+#   agentbox.host                         the public hostname
+#   agentbox.irsaRoleArn                  the pod role (deploy/cloudformation output PodRoleArn)
+#   agentbox.config.issuers               at least one trusted authorization server
+#   agentbox.config.relay.kms_key_id      the signing key (output SigningKeyArn)
+#   agentbox.config.aws.region            the region of every AgentCore resource
+#   agentbox.config.aws.data_plane_role_arn  (output DataPlaneRoleArn)
+#   agentbox.redis.dsn                    for more than one replica
+# charts/examples/values-minimal.yaml and values-full.yaml are complete examples.
+
+global:
+  # The Gateway API Gateway the HTTPRoutes attach to.
+  gateway: eg
+  gatewayNamespace: envoy-gateway-system
+  # true: the Gateway is Envoy Gateway, and the chart adds BackendTrafficPolicy resources that
+  # remove the request timeout on streaming routes (WebSocket, MCP, A2A, Connect streams).
+  # false: another Gateway API implementation; configure the equivalent timeouts there.
+  envoyGateway: true
+
+agentbox:
+  image:
+    # The images published by this repository's Release workflow. Point them at your own
+    # registry if you mirror them (scripts/render-values.sh does this from IMAGE_REPO).
+    backend: ghcr.io/aws300/agentbox:backend
+    viewerBackend: ghcr.io/aws300/agentbox:viewer-backend
+    viewerFrontend: ghcr.io/aws300/agentbox:viewer-frontend
+    # Only used with playground.enabled. The Release workflow does not publish these two: build
+    # them from playground/ (scripts/deploy.sh images) and name them here.
+    playgroundBackend: ghcr.io/aws300/agentbox:playground-backend
+    playgroundFrontend: ghcr.io/aws300/agentbox:playground-frontend
+    pullPolicy: IfNotPresent
+  # Name of an existing docker-registry Secret, for a private registry. Empty: none.
+  imagePullSecretName: ""
+
+  # Public hostname of agentbox. Every public entrance is served here: MCP (/mcp...), Connect
+  # (/agentbox.v1.*), REST (/v1/...), A2A (/a2a/...), the CDP and shell WebSockets, the
+  # protected-resource metadata and the relay discovery document (/relay/...).
+  host: agentbox.example.com
+  # Further hostnames routed to the same service, e.g. the default domain of a CDN in front of
+  # the Gateway. `host` stays canonical.
+  hostAliases: []
+  # server.public_url of agentbox.yaml. Empty: https://<host>. It is also the default audience
+  # of access tokens and the base of the relay issuer (<public url>/relay), which the IAM OIDC
+  # provider of deploy/cloudformation must name exactly.
+  publicUrl: ""
+
+  # Where ports inside boxes are served. What a box serves is untrusted web content, so it gets
+  # host names of its own. Two forms; set at most one. Both empty: off, and no route is made.
+  sandbox:
+    # RECOMMENDED: a separate registrable domain. Ports are https://<port>-<box id>.<domain>
+    # and the E2B compatibility layer is https://api.<domain>. It must not be the domain of
+    # `host` or a parent or child of it. The Gateway needs a listener with a wildcard
+    # certificate for *.<domain>.
+    domain: ""
+    # ALTERNATIVE for a deployment that has one wildcard certificate and cannot add a domain:
+    # a host-name suffix, e.g. "-sbx.example.com". Ports are https://<port>-<box id>-sbx.example.com,
+    # a single label under example.com, which the certificate for *.example.com already covers.
+    # It starts with "-" and names the parent domain (server.sandbox_suffix).
+    #
+    # The route this form creates is on the hostname *.<parent domain>, which other routes of
+    # the Gateway may share. Its single rule therefore matches only requests whose Host header
+    # is exactly a box host: a FULLY ANCHORED regular expression,
+    #   ^[1-9][0-9]{0,4}-[0-9a-f]{32}<escaped suffix>(:[0-9]+)?$
+    # built by the chart. Never widen it: a loose match on *.<parent domain> would take the
+    # traffic of every other host under that domain. The Gateway must honour a `Host` header
+    # match of type RegularExpression (verified with Envoy Gateway; test yours, see
+    # deploy/README.md, "The sandbox suffix form").
+    #
+    # Weaker isolation than `domain`: box content shares the registrable domain with everything
+    # else under the parent, so browsers treat them as the same site and a box receives every
+    # cookie set with Domain=<parent domain>. It cannot serve the E2B layer (the E2B SDK builds
+    # <port>-<id>.<domain> itself), so config.e2b.enabled fails rendering with it.
+    suffix: ""
+    # The Gateway (and optional listener) for the sandbox route. Empty: global.gateway. A
+    # separate Gateway keeps untrusted content off the listener of the main domain.
+    gateway: ""
+    gatewayNamespace: ""
+    sectionName: ""
+
+  # IAM role for the ServiceAccount (IRSA): the pod role, which can only kms:Sign and
+  # kms:GetPublicKey (deploy/cloudformation output PodRoleArn). Empty: no annotation.
+  irsaRoleArn: ""
+  serviceAccount:
+    # Name of the ServiceAccount. Empty: the release's full name. The pod role's trust policy
+    # names it (CloudFormation parameter ServiceAccountName).
+    name: ""
+    annotations: {}
+
+  # Number of pods. Empty (null): 2 when redis.dsn (or serverConfig.existingSecret) is set,
+  # otherwise 1. More than one replica without Redis fails rendering: the replicas would not
+  # share resource records, quotas or tickets.
+  replicas: null
+
+  redis:
+    # DSN of the Redis that holds resource records, creations, quota reservations and one-time
+    # tickets, e.g. rediss://:<auth token>@<primary endpoint>:6379. Required for more than one
+    # replica. Use Amazon ElastiCache (Valkey or Redis OSS) with persistence on (Multi-AZ with
+    # automatic failover, or MemoryDB for durability) and maxmemory-policy noeviction: an evicted
+    # key is a lost quota reservation or a ticket that can be redeemed twice. The DSN is
+    # rendered into a Secret (serverConfig); to keep it out of Helm values, use
+    # serverConfig.existingSecret instead.
+    dsn: ""
+
+  # configs/config.yaml of the backend (common-go: listeners, log, dependencies). The chart
+  # renders it into a Secret because it holds the Redis DSN.
+  serverConfig:
+    # Name of an existing Secret with a key `config.yaml` holding the whole file. When set the
+    # chart renders none and redis.dsn, log and apis below are ignored. It must keep the
+    # listeners on :8080, :8081 and :9090.
+    existingSecret: ""
+    log:
+      level: info
+    apis:
+      # gRPC server reflection. It publishes the whole API schema; off by default.
+      reflection: false
+      # Deadline of unary calls. Streams are never bounded by it.
+      timeouts:
+        default: 120s
+
+  # The internal mTLS listener (server.internal of agentbox.yaml): the view page's backend and
+  # administration. It has its own ClusterIP Service, is never routed by the Gateway, and the
+  # NetworkPolicy admits only the viewer's backend pods (plus internal.allowedFrom).
+  internal:
+    enabled: false
+    port: 8443
+    # Secret with tls.crt, tls.key (the server certificate) and ca.crt (the CA of allowed
+    # clients). A cert-manager Certificate produces exactly this shape; any Secret with these
+    # three keys works. Required when enabled.
+    tlsSecretName: ""
+    # Certificate common names or DNS names allowed to call. Empty: any certificate of the CA.
+    # Set it to the name in the viewer's client certificate.
+    allowedClientNames: []
+    # Further NetworkPolicy peers allowed to reach the port (e.g. an admin namespace), as
+    # NetworkPolicyPeer objects.
+    allowedFrom: []
+
+  # agentbox.yaml (backend/internal/config), rendered verbatim into a ConfigMap. Keys are the
+  # file's keys (snake_case); an unknown key stops the service at startup. Two sections are
+  # built by the chart and must not be set here: `server` (from host, publicUrl, sandbox,
+  # internal and the viewer; only server.mcp is taken from here) and `policy.files` (from
+  # `policies` below; policy.inline is taken from here).
+  config:
+    server:
+      mcp:
+        protocol_versions: ["2026-07-28"]
+
+    # Trusted authorization servers and their claim mappings (docs/architecture.zh.md §5.4).
+    # At least one is required. Example:
+    #   - name: corp
+    #     issuer: https://auth.example.com
+    #     discovery: https://auth.example.com/.well-known/openid-configuration
+    #     audience: https://agentbox.example.com
+    #     algorithms: [RS256]
+    #     max_token_ttl: 1h
+    #     access_token: {absent: [at_hash, cnf.jkt]}
+    #     partition: [project_id]
+    #     owner: {subject: sub, actor: act.sub}
+    #     principal_kinds:
+    #       user: {absent: [act, workload]}
+    #       delegated: {equals: {act.kind: agent}, required: [act.sub], absent: [workload]}
+    #     attributes:
+    #       dept: {claim: departments, type: string_set}
+    #     aws_tags: {Project: project_id}
+    #     quota_key: [project_id]
+    issuers: []
+
+    policy:
+      # Cedar policy text in addition to the files of `policies`.
+      inline: ""
+
+    relay:
+      # ARN of the asymmetric KMS signing key (CloudFormation output SigningKeyArn).
+      kms_key_id: ""
+      # Further KMS keys (same key spec) whose public halves are published in /relay/jwks.json
+      # next to the signing key's. Nothing is ever signed with them. Used only while kms_key_id
+      # is being replaced: deploy/README.md, "Rotating the relay key". The pod role needs
+      # kms:GetPublicKey on each (CloudFormation parameter AdditionalSigningKeyArns).
+      additional_kms_key_ids: []
+      # RS256 for an RSA_2048 key (the CloudFormation default), ES256 for ECC_NIST_P256.
+      algorithm: RS256
+
+    aws:
+      # Region of every AgentCore resource. One account, one region.
+      region: ""
+      # web_identity (default): the relay token is exchanged at STS, so AWS verifies the
+      # identity. assume_role: the fallback of architecture §5.7; the pod role assumes the roles
+      # and states the tags itself (CloudFormation parameter CredentialMode must match).
+      credential_mode: web_identity
+      # CloudFormation outputs DataPlaneRoleArn and MaintenanceRoleArn.
+      data_plane_role_arn: ""
+      maintenance_role_arn: ""
+
+    # Box and browser environments. The backend, image, network mode and size of a box are
+    # properties of an environment; a request only names one.
+    environments:
+      - name: code
+        backend: code_interpreter
+        version: "1"
+        description: Python, JavaScript/TypeScript and shell. No network access.
+        code_interpreter: {identifier: aws.codeinterpreter.v1}
+        max_session_ttl: 8h
+        default_idle_timeout: 15m
+      - name: browser
+        backend: browser
+        version: "1"
+        browser: {identifier: aws.browser.v1}
+        max_session_ttl: 1h
+
+    search:
+      # Web Search is available in a few regions only; turn it off elsewhere.
+      enabled: true
+
+    # AgentCore Gateways (MCP toolsets) and Harnesses (managed agents), by name.
+    toolsets: []
+    agents: []
+
+    quotas:
+      max_boxes: 20
+      max_browsers: 5
+      search_per_second: 2
+      search_burst: 5
+      name_retention: 10m
+      create_wait: 20s
+
+    # The E2B compatibility layer, served on api.<sandbox.domain>. A declared subset; anything
+    # outside it answers 501.
+    e2b:
+      enabled: false
+      # The version of envd's interface that the images of the template environments serve,
+      # reported to the E2B SDK, which chooses its requests by it. "0.5.7" for images/base
+      # (boxd 0.3.0). Required when enabled; it must be what the images really serve.
+      envd_version: ""
+      templates: {}
+
+  # Cedar policy files, file name -> text, mounted at /etc/agentbox/policies and listed in
+  # policy.files. The default is the shipped backend/configs/policies/default.cedar; set a key to
+  # null to drop it.
+  policies:
+    default.cedar: |
+      // Default policy of agentbox (docs/architecture.zh.md §5.6).
+      //
+      // How a call is decided:
+      //   1. The access token must carry the scope of the action (box:use, browser:use, browser:cdp,
+      //      browser:view, search:use, toolset:use, agent:use). That table is fixed in agentbox;
+      //      nothing in this file can grant an action whose scope is missing.
+      //   2. These policies. Default deny; a forbid wins over every permit.
+      //
+      // What a policy can read:
+      //   principal            Principal::"<opaque owner key>"
+      //   principal.kind       "user", "delegated" (an agent acting for a user) or "workload"
+      //   principal.issuer     the name of the issuer in agentbox.yaml
+      //   principal.getTag(n)  a claim mapped under issuers[].attributes; test principal.hasTag(n) first
+      //   action               Action::"box:create" | "box:stop" | "box:exec" | "box:files" |
+      //                        "box:shell" | "box:export" | "box:port" | "browser:start" |
+      //                        "browser:stop" | "browser:profile" | "browser:automate" |
+      //                        "browser:direct" | "browser:view" | "browser:control" |
+      //                        "search:query" | "toolset:call" | "agent:invoke"
+      //   resource             Environment::"<name>", Toolset::"<name>", Agent::"<name>", Search::"web"
+      //
+      // @id names a policy in the audit log. A misspelt action or entity type fails startup.
+
+      // Anyone whose token has box:use may use the default environment: create and stop boxes, run
+      // code and read or write files. Interactive shells, exports and ports inside a box are not
+      // granted here.
+      @id("default-box")
+      permit (
+        principal,
+        action in [Action::"box:create", Action::"box:stop", Action::"box:exec", Action::"box:files"],
+        resource == Environment::"code"
+      );
+
+      // The default browser: start, stop, manage the profile, automate over agentbox's CDP proxy,
+      // open the Live View and switch control between the person and the agent.
+      @id("default-browser")
+      permit (
+        principal,
+        action in
+          [Action::"browser:start",
+           Action::"browser:stop",
+           Action::"browser:profile",
+           Action::"browser:automate",
+           Action::"browser:view",
+           Action::"browser:control"],
+        resource == Environment::"browser"
+      );
+
+      // Web search.
+      @id("default-search")
+      permit (principal, action == Action::"search:query", resource);
+
+      // Nobody gets the direct AWS CDP address, whatever else is permitted.
+      @id("no-direct-cdp")
+      forbid (principal, action == Action::"browser:direct", resource);
+
+  # Gateway timeouts (Envoy Gateway BackendTrafficPolicy, global.envoyGateway).
+  routes:
+    # Request timeout of the API route (unary Connect, REST, metadata). Above the backend's
+    # unary deadline (serverConfig.apis.timeouts.default).
+    apiRequestTimeout: 150s
+    # Streaming routes (/mcp, /a2a, /v1/browsers, /v1/boxes, Connect streams, the sandbox
+    # hosts) have no request timeout; an idle connection is closed after this.
+    streamIdleTimeout: 3600s
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+  podDisruptionBudget:
+    # Rendered only with more than one replica.
+    enabled: true
+    maxUnavailable: 1
+
+  # Spread replicas over zones and nodes (best effort: ScheduleAnyway).
+  topologySpread:
+    enabled: true
+
+  networkPolicy:
+    # Ingress rules for the backend pods: the public ports from anywhere (the Gateway runs in
+    # another namespace), the internal listener only from the viewer's backend and
+    # internal.allowedFrom. Needs a CNI that enforces NetworkPolicy (on EKS: the VPC CNI with
+    # network policy enabled).
+    enabled: true
+
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    fsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+
+  # Graceful shutdown (common-go): readiness turns unhealthy on SIGTERM, the pod keeps serving
+  # for preStop so the Gateway stops sending, then drains within gracefulTimeout.
+  preStop: 10s
+  gracefulTimeout: 40s
+  terminationGracePeriodSeconds: 60
+
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  # Extra environment variables of the backend container (EnvVar objects).
+  extraEnv: []
+
+  observability:
+    metrics:
+      # Adds prometheus.io/scrape annotations for the backend's /metrics on :9090.
+      enabled: true
+      port: 9090
+      path: /metrics
+    traces:
+      # Export OTLP spans (gRPC) to this collector, e.g. otel-collector.observability:4317.
+      # Empty: tracing off.
+      otlpEndpoint: ""
+      samplingRatio: "1.0"
+    dashboards:
+      # A ConfigMap with dashboards/agentbox.json, labelled for the Grafana sidecar of
+      # kube-prometheus-stack. It assumes Loki, Prometheus and Tempo datasources with the uids
+      # LOKI, PROMETHEUS and TEMPO (see charts/OBSERVABILITY.md).
+      enabled: false
+      labels:
+        grafana_dashboard: "1"
+      annotations: {}
+
+# The Live View page (viewer/, see viewer/README.md): a static frontend and a Go backend that
+# signs people in with OIDC and redeems view requests on agentbox's internal mTLS listener with
+# the person's own access token. Optional. Requires agentbox.internal.enabled. The page and its
+# API share one origin: viewer.host serves /auth.v1.AuthService, /viewer.v1.ViewerService and /v1
+# from the backend and everything else from the frontend. When enabled, agentbox's
+# server.view_page_url is set to https://<viewer.host>.
+viewer:
+  enabled: false
+  # Public hostname of the view page. Required when enabled. Must not be under
+  # agentbox.sandbox.domain. Register https://<host>/auth/oidc/callback and
+  # https://<host>/auth/oidc/logout as redirect URIs of the viewer's OIDC client.
+  host: ""
+  hostAliases: []
+  replicas: 2
+  # Scheduling of the viewer's pods. Empty: agentbox.nodeSelector / agentbox.tolerations.
+  nodeSelector: {}
+  tolerations: []
+  oidc:
+    # The viewer's OIDC client (dependencies.auth), rendered into the backend's config Secret:
+    #   oidc://<client id>:<client secret, may be empty>@<issuer host>[/<path>]?scope=openid%20profile%20browser:view
+    # The scope must include browser:view. Required when enabled, unless
+    # backend.existingConfigSecret is set.
+    dsn: ""
+  # Key that encrypts the session cookies: base64 of 32 random bytes (openssl rand -base64 32).
+  # Required with more than one replica (each process would otherwise generate its own).
+  cookieKey:
+    # Name of an existing Secret with the keys COOKIE_KEY and, optionally, COOKIE_KEY_PREVIOUS.
+    existingSecret: ""
+    # Or the values themselves, rendered into a Secret by the chart.
+    value: ""
+    # The previous key, for decryption only, to rotate value without signing everyone out.
+    previous: ""
+  # Secret with tls.crt, tls.key (the viewer's client certificate, signed by the CA in
+  # agentbox.internal's ca.crt and named in agentbox.internal.allowedClientNames) and ca.crt (the
+  # CA of the internal listener's server certificate). Required when enabled.
+  clientTlsSecretName: ""
+  agentbox:
+    # How the backend calls the internal listener: grpc (default) or connect.
+    protocol: grpc
+    # agentbox's API identifier, the audience of its access tokens (RFC 8707 resource). Empty:
+    # agentbox's public URL.
+    resource: ""
+    # Only when the internal server certificate's name differs from
+    # <release full name>-internal.<namespace>.svc.cluster.local.
+    serverName: ""
+  backend:
+    # Name of an existing Secret with key config.yaml (the whole backend config file). When set
+    # the chart renders none and oidc.dsn, agentbox, redisDsn, rateLimit, timeouts and config
+    # are ignored.
+    existingConfigSecret: ""
+    # Optional Redis for rate-limit buckets shared by all replicas (dependencies.redis).
+    redisDsn: ""
+    # apis.rateLimit. Set trustedProxies to the networks of the Gateway pods (and of every L7
+    # proxy in front of them) so that per-IP limits see the client, not the Gateway.
+    rateLimit:
+      default: {rate: 600/m, burst: 120}
+      rules:
+        - {match: "/auth.v1.AuthService/*", rate: 120/m, burst: 60, key: ip}
+        - {match: "/viewer.v1.ViewerService/*", rate: 120/m, burst: 30}
+      trustedProxies: []
+    timeouts:
+      default: 10s
+    logLevel: info
+    # Extra keys merged over the rendered config file. Never set apis.logBody: the backend
+    # refuses to start with it, because the access log would record the Live View address.
+    config: {}
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {cpu: 500m, memory: 256Mi}
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      runAsNonRoot: true
+      runAsUser: 65532
+      runAsGroup: 65532
+      capabilities:
+        drop: ["ALL"]
+  frontend:
+    # URL path the page loads the AWS DCV Web Client SDK from (DCV_SDK_PATH).
+    dcvSdkPath: /dcv
+    # The AWS DCV Web Client SDK is NOT part of this repository or of the image: it is
+    # distributed under its own licence (EULA.txt in the archive) and must be downloaded and
+    # accepted by the operator (viewer/README.md, "The DCV Web Client SDK"). Provide the contents
+    # of the archive's dcvjs-esm directory with one of these; it is mounted at /public/dcv.
+    # Without it the page says the live view component is not installed.
+    dcvSdk:
+      # A Kubernetes volume source whose root holds the dcvjs-esm contents, e.g.
+      #   {persistentVolumeClaim: {claimName: dcv-sdk, readOnly: true}}
+      # or a ConfigMap with items mapping each file to its path (the SDK is several files in
+      # sub-folders, and a ConfigMap holds at most 1 MiB).
+      volume: {}
+      # Or an image of your own (with sh and cp) that holds them at imagePath; an initContainer
+      # copies them into an emptyDir.
+      image: ""
+      imagePath: /dcvjs-esm
+    resources:
+      requests: {cpu: 20m, memory: 32Mi}
+      limits: {cpu: 500m, memory: 256Mi}
+    # The frontend image rewrites index.html at start and binds port 80 as root, so it cannot run
+    # with a read-only root file system or as non-root.
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+        add: ["NET_BIND_SERVICE"]
+
+# The playground (playground/, see playground/README.md): a demo application in which a signed-in
+# user chats with a Claude-based agent that works through agentbox as that user. A static
+# frontend and a Python backend. Optional, and not needed by agentbox itself. The page and its
+# API share one origin: playground.host serves /auth.v1.AuthService,
+# /playground.v1.PlaygroundService and /v1 from the backend and everything else from the frontend.
+#
+# It needs, at your authorization server, an OIDC client and an agent registration
+# (playground/README.md, "What to register"), and in AWS an IAM role that may invoke the Bedrock
+# model (irsaRoleArn). It needs nothing from agentbox but its public URL; the "watch the browser"
+# link is agentbox's own view page (viewer.enabled).
+playground:
+  enabled: false
+  # Public hostname of the playground. Required when enabled. Register
+  # https://<host>/auth/oidc/callback and https://<host>/auth/oidc/logout as redirect URIs of
+  # the playground's OIDC client.
+  host: ""
+  hostAliases: []
+  # One replica only: conversations, transcripts and artifacts live in the memory and on the
+  # local disk of one process. Rendering fails for more than 1.
+  replicas: 1
+  # Scheduling of the playground's pods. Empty: agentbox.nodeSelector / agentbox.tolerations.
+  nodeSelector: {}
+  tolerations: []
+
+  # IAM role for the playground's ServiceAccount (IRSA). It needs bedrock:InvokeModel and
+  # bedrock:InvokeModelWithResponseStream on agent.model and nothing else: no AgentCore
+  # permission, and never agentbox's pod role. Empty: no annotation.
+  irsaRoleArn: ""
+  serviceAccount:
+    # Empty: <release full name>-playground.
+    name: ""
+    annotations: {}
+
+  oidc:
+    # The playground's OIDC client (dependencies.auth):
+    #   oidc://<client id>:<client secret, may be empty>@<issuer host>[/<path>]?scope=openid%20profile%20email%20user
+    # Use this for a client without a secret; it is rendered into the config Secret. Empty and
+    # no existingSecret: guest mode, nobody signs in.
+    dsn: ""
+    # For a client with a secret: an existing Secret whose key holds the whole DSN. It reaches
+    # the backend as APP_DEPENDENCIES_AUTH and overrides dsn.
+    existingSecret: ""
+    existingSecretKey: APP_DEPENDENCIES_AUTH
+  # The secret of the agent registration (delegation.agentId), from an existing Secret. It
+  # reaches the backend as PLAYGROUND_AGENT_SECRET. Required when delegation.agentId is set.
+  agentSecret:
+    existingSecret: ""
+    key: PLAYGROUND_AGENT_SECRET
+  # Key that encrypts the session cookies: base64 of 32 random bytes (openssl rand -base64 32).
+  # Without it sessions end whenever the pod restarts.
+  cookieKey:
+    # Name of an existing Secret with the keys COOKIE_KEY and, optionally, COOKIE_KEY_PREVIOUS.
+    existingSecret: ""
+    # Or the values themselves, rendered into a Secret by the chart.
+    value: ""
+    previous: ""
+
+  # The sections below are the `playground` block of the backend's config file, key for key
+  # (playground/backend/configs/config.yaml).
+  agentbox:
+    # Base URL of agentbox's public API. Empty: agentbox's public URL (agentbox.publicUrl).
+    url: ""
+    # The audience agentbox expects (its issuer entry's `audience`). Empty: the same URL.
+    audience: ""
+    scopes: "box:use browser:use browser:cdp browser:view search:use toolset:use agent:use"
+  delegation:
+    # The playground's agent registration at the authorization server. Empty: no delegation,
+    # and Chat answers FAILED_PRECONDITION.
+    agentId: ""
+    # Empty: the issuer of the OIDC client, <issuer>/auth/v1/user/delegations and
+    # <issuer>/auth/v1/token.
+    issuer: ""
+    delegationEndpoint: ""
+    tokenEndpoint: ""
+    # Lifetime of a delegated token: at least one minute longer than agent.turnTimeout.
+    tokenTtl: 15m
+  agent:
+    # Bedrock model id or inference-profile id the IAM role may invoke.
+    model: us.anthropic.claude-sonnet-5
+    # Region of Amazon Bedrock. Empty: agentbox.config.aws.region.
+    awsRegion: ""
+    turnTimeout: 10m
+    maxTurns: 60
+    # Empty: a private directory under /tmp (an emptyDir).
+    stateDir: ""
+  scenarios:
+    # Names of environments in agentbox.config.environments.
+    blenderEnvironment: blender
+    codeEnvironment: code
+    browserEnvironment: browser
+    # The Tool Box: a toolset of agentbox.config.toolsets with the tools `echo` and `add`, and
+    # the gateway target they belong to (a gateway lists a tool as <target>___<tool>).
+    toolset: demo
+    toolsetTarget: agentbox-demo-tools
+    # The Sub Agent Box: a managed agent of agentbox.config.agents.
+    managedAgent: assistant
+  limits:
+    conversationsPerUser: 8
+    conversationTtl: 2h
+    artifactMaxBytes: 8388608
+    artifactsPerUserBytes: 67108864
+    artifactTtl: 2h
+    browserIdleTimeout: 5m
+
+  routes:
+    # A chat turn is one response stream that stays open for up to agent.turnTimeout. With
+    # global.envoyGateway the route gets no request timeout, and an idle connection is closed
+    # after this; keep it above agent.turnTimeout.
+    streamIdleTimeout: 3600s
+
+  backend:
+    # Name of an existing Secret with key config.yaml (the whole backend config file). When set
+    # the chart renders none, and oidc.dsn, agentbox, delegation, agent, scenarios, limits,
+    # redisDsn, rateLimit, timeouts and config are ignored.
+    existingConfigSecret: ""
+    # Optional Redis for rate-limit buckets (dependencies.redis).
+    redisDsn: ""
+    # apis.rateLimit. Set trustedProxies to the networks of the Gateway pods (and of every L7
+    # proxy in front of them) so that per-IP limits see the client, not the Gateway.
+    rateLimit:
+      default: {rate: 1200/m, burst: 300}
+      rules:
+        - {match: "/auth.v1.AuthService/*", rate: 120/m, burst: 60, key: ip}
+        - {match: "/playground.v1.PlaygroundService/Chat", rate: 20/m, burst: 5}
+      trustedProxies: []
+    # Deadline of unary calls. A chat turn is bounded by agent.turnTimeout, not by this.
+    timeouts:
+      default: 10s
+    logLevel: info
+    # Extra keys merged over the rendered config file.
+    config: {}
+    # Extra environment variables of the backend container (EnvVar objects).
+    extraEnv: []
+    # The agent runs here: the `claude` executable of the Claude Agent SDK and a Playwright
+    # driver per running turn; artifacts are kept in memory (limits.artifactsPerUserBytes).
+    resources:
+      requests: {cpu: 200m, memory: 512Mi}
+      limits: {cpu: "2", memory: 2Gi}
+    # Size of /tmp (an emptyDir): transcripts and the agent's working directory.
+    tmpSizeLimit: 1Gi
+    # The image's user (uid 1000). The root file system is read-only; /tmp is the only
+    # writable path.
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      capabilities:
+        drop: ["ALL"]
+  frontend:
+    resources:
+      requests: {cpu: 20m, memory: 32Mi}
+      limits: {cpu: 500m, memory: 256Mi}
+    # The frontend image rewrites index.html at start and binds port 80 as root, so it cannot run
+    # with a read-only root file system or as non-root.
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+        add: ["NET_BIND_SERVICE"]

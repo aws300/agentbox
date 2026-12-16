@@ -1,0 +1,12 @@
+# Only what the image build needs: go.mod, go.sum, the sources and configs/.
+*.test
+*.out
+coverage.txt
+server
+cmd/*/server
+.golangci.yml
+**/*_test.go
+**/testdata/
+.git
+.idea/
+.vscode/

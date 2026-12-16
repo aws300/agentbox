@@ -1,0 +1,72 @@
+apis:
+  httpAddr: "[::]:8080"
+  grpcAddr: "[::]:8081"
+  metricsAddr: "[::]:9090"
+  # Optional, all specified in ../contracts/:
+  # reflection: true                      # gRPC server reflection on both ports
+  # rateLimit:
+  #   default: {rate: 1200/m, burst: 300}
+  #   rules:
+  #     - {match: "/playground.v1.PlaygroundService/Chat", rate: 20/m, burst: 5}
+  # timeouts:                             # unary calls only; a chat turn is bounded by
+  #   default: 10s                        # playground.agent.turnTimeout
+
+dependencies:
+  # The playground's OIDC client at your authorization server. Deliver the real value
+  # through APP_DEPENDENCIES_AUTH from a Secret when the client has a secret.
+  # Format: oidc://CLIENT_ID:CLIENT_SECRET@ISSUER_HOST/PATH?scope=openid%20profile%20email%20user
+  # The scope must let the access token create a delegation for its user (`user` at the
+  # authorization server this was written against). Empty: guest mode, nobody signs in.
+  auth: ""
+  # Empty or absent: rate-limit buckets in process memory. redis://host:6379
+  redis: ""
+
+playground:
+  agentbox:
+    # Base URL of agentbox's public API. Empty: Chat answers FAILED_PRECONDITION.
+    url: ""
+    # agentbox's API identifier at the authorization server (the `aud` agentbox expects).
+    # Empty: the url.
+    audience: ""
+    scopes: "box:use browser:use browser:cdp browser:view search:use toolset:use agent:use"
+  delegation:
+    # The playground's agent registration at the authorization server. Its secret comes
+    # from the environment: PLAYGROUND_AGENT_SECRET.
+    agentId: ""
+    # Empty: the issuer of dependencies.auth, <issuer>/auth/v1/user/delegations and
+    # <issuer>/auth/v1/token.
+    issuer: ""
+    delegationEndpoint: ""
+    tokenEndpoint: ""
+    # Lifetime of a delegated token. At least one minute longer than agent.turnTimeout.
+    tokenTtl: 15m
+  agent:
+    # A Bedrock model id or inference-profile id the process's AWS role may invoke.
+    model: "us.anthropic.claude-sonnet-5"
+    # Empty: AWS_REGION of the process.
+    awsRegion: ""
+    turnTimeout: 10m
+    maxTurns: 60
+    # Empty: a private temporary directory.
+    stateDir: ""
+  scenarios:
+    # Names of environments defined by the agentbox administrator.
+    blenderEnvironment: blender
+    codeEnvironment: code
+    browserEnvironment: browser
+    # The Tool Box: a toolset of agentbox with the tools `echo` and `add`, and the gateway
+    # target they belong to (a gateway lists a tool as <target>___<tool>; empty: plain names).
+    toolset: demo
+    toolsetTarget: agentbox-demo-tools
+    # The Sub Agent Box: the managed agent it delegates to.
+    managedAgent: assistant
+  limits:
+    conversationsPerUser: 8
+    conversationTtl: 2h
+    artifactMaxBytes: 8388608
+    artifactsPerUserBytes: 67108864
+    artifactTtl: 2h
+    browserIdleTimeout: 5m
+
+log:
+  level: info

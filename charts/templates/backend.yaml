@@ -1,0 +1,275 @@
+{{- include "agentbox.validate" . }}
+{{- $a := .Values.agentbox }}
+{{- $fullname := include "agentbox.fullname" . }}
+{{- $replicas := include "agentbox.replicas" . | int }}
+{{- $obs := $a.observability }}
+{{- $selector := include "agentbox.selector" (dict "root" . "component" "backend") }}
+{{- $serverSecret := $a.serverConfig.existingSecret | default (printf "%s-server-config" $fullname) }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "agentbox.serviceAccountName" . }}
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+  {{- if or $a.irsaRoleArn $a.serviceAccount.annotations }}
+  annotations:
+    {{- with $a.irsaRoleArn }}
+    # IRSA: the pod role. It can only kms:Sign and kms:GetPublicKey on the relay key (or, in
+    # credential_mode assume_role, also assume the data-plane and maintenance roles).
+    eks.amazonaws.com/role-arn: {{ . | quote }}
+    {{- end }}
+    {{- with $a.serviceAccount.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- end }}
+# The pod reads no Kubernetes API; IRSA injects its own projected token.
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- $selector | nindent 4 }}
+  ports:
+    # Connect, gRPC-Web, gRPC, REST, MCP and A2A on HTTP/1.1 and h2c.
+    - name: http
+      port: 8080
+      targetPort: http
+      appProtocol: kubernetes.io/h2c
+    # The same port for WebSocket upgrades (CDP, shell, the sandbox domain), declared as
+    # HTTP/1.1 so the Gateway forwards the Upgrade instead of opening an h2c stream.
+    - name: http-ws
+      port: 8088
+      targetPort: http
+    # Native gRPC for in-cluster callers. Not routed by the Gateway.
+    - name: grpc
+      port: 8081
+      targetPort: grpc
+      appProtocol: kubernetes.io/h2c
+    - name: metrics
+      port: 9090
+      targetPort: metrics
+{{- if $a.internal.enabled }}
+---
+# The internal mTLS listener, for the viewer's backend. No HTTPRoute references this Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-internal
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- $selector | nindent 4 }}
+  ports:
+    - name: https-internal
+      port: {{ $a.internal.port }}
+      targetPort: internal
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+spec:
+  replicas: {{ $replicas }}
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "agentbox.labels" . | nindent 8 }}
+        app.kubernetes.io/component: backend
+        {{- with $a.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        # Roll the pods when a configuration file changes.
+        checksum/config: {{ include "agentbox.configYaml" . | sha256sum }}
+        checksum/policies: {{ toYaml ($a.policies | default dict) | sha256sum }}
+        checksum/server-config: {{ include "agentbox.serverConfigYaml" . | sha256sum }}
+        {{- if $obs.metrics.enabled }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ $obs.metrics.port | quote }}
+        prometheus.io/path: {{ $obs.metrics.path | quote }}
+        {{- end }}
+        {{- with $a.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "agentbox.serviceAccountName" . }}
+      {{- with $a.imagePullSecretName }}
+      imagePullSecrets:
+        - name: {{ . }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ $a.terminationGracePeriodSeconds }}
+      securityContext:
+        {{- toYaml $a.podSecurityContext | nindent 8 }}
+      {{- if and $a.topologySpread.enabled (gt $replicas 1) }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- $selector | nindent 14 }}
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- $selector | nindent 14 }}
+      {{- end }}
+      {{- with $a.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $a.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $a.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: agentbox
+          image: {{ $a.image.backend }}
+          imagePullPolicy: {{ $a.image.pullPolicy }}
+          securityContext:
+            {{- toYaml $a.securityContext | nindent 12 }}
+          env:
+            - name: CONFIG_PATH
+              value: /etc/agentbox/config.yaml
+            - name: AGENTBOX_CONFIG
+              value: /etc/agentbox/agentbox.yaml
+            - name: PRE_STOP
+              value: {{ $a.preStop | quote }}
+            - name: GRACEFUL_TIMEOUT
+              value: {{ $a.gracefulTimeout | quote }}
+            {{- with $a.config.aws.region }}
+            - name: AWS_REGION
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $obs.traces.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ printf "http://%s" . | quote }}
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: grpc
+            - name: OTEL_SERVICE_NAME
+              value: agentbox
+            - name: OTEL_METRICS_EXPORTER
+              value: none
+            - name: OTEL_LOGS_EXPORTER
+              value: none
+            - name: OTEL_TRACES_SAMPLER
+              value: parentbased_traceidratio
+            - name: OTEL_TRACES_SAMPLER_ARG
+              value: {{ $obs.traces.samplingRatio | quote }}
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: {{ printf "service.name=agentbox,service.namespace=%s" $.Release.Namespace | quote }}
+            {{- end }}
+            {{- with $a.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: grpc
+              containerPort: 8081
+            - name: metrics
+              containerPort: 9090
+            {{- if $a.internal.enabled }}
+            - name: internal
+              containerPort: {{ $a.internal.port }}
+            {{- end }}
+          # /readyz fails while draining or when a dependency (Redis) is down; /healthz is 200
+          # for as long as the process answers.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            {{- toYaml $a.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/agentbox
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          projected:
+            # Readable by the pod's group (fsGroup) only: the TLS key may be in here.
+            defaultMode: 0440
+            sources:
+              - configMap:
+                  name: {{ $fullname }}-config
+                  items:
+                    - key: agentbox.yaml
+                      path: agentbox.yaml
+              - secret:
+                  name: {{ $serverSecret }}
+                  items:
+                    - key: config.yaml
+                      path: config.yaml
+              - configMap:
+                  name: {{ $fullname }}-policies
+                  optional: true
+                  items:
+                    {{- $any := false }}
+                    {{- range $name, $text := ($a.policies | default dict) }}
+                    {{- if $text }}
+                    {{- $any = true }}
+                    - key: {{ $name }}
+                      path: policies/{{ $name }}
+                    {{- end }}
+                    {{- end }}
+                    {{- if not $any }}
+                    []
+                    {{- end }}
+              {{- if $a.internal.enabled }}
+              # Server certificate and client CA of the internal listener.
+              - secret:
+                  name: {{ $a.internal.tlsSecretName }}
+                  items:
+                    - {key: tls.crt, path: tls/tls.crt}
+                    - {key: tls.key, path: tls/tls.key}
+                    - {key: ca.crt, path: tls/ca.crt}
+              {{- end }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+{{- if and $a.podDisruptionBudget.enabled (gt $replicas 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: {{ $a.podDisruptionBudget.maxUnavailable }}
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+{{- end }}

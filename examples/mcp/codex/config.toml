@@ -1,0 +1,6 @@
+# Add to ~/.codex/config.toml (or $CODEX_HOME/config.toml).
+# Codex reads the access token from the AGENTBOX_TOKEN environment variable and sends it as
+# "Authorization: Bearer <token>"; the token itself is never written to this file.
+[mcp_servers.agentbox]
+url = "https://agentbox.example.com/mcp"
+bearer_token_env_var = "AGENTBOX_TOKEN"

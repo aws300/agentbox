@@ -1,0 +1,202 @@
+{{- /*
+Routes of the public Gateway.
+
+  <fullname>          REST (/v1), /.well-known and /relay: bounded request timeout.
+  <fullname>-streams  Everything else on agentbox.host: MCP (/mcp...), A2A (/a2a/...) and the
+                      Connect and gRPC services (/agentbox.v1.*), whose server streams run as
+                      long as an execution does. No request timeout at the Gateway; unary
+                      calls are still bounded by the backend's deadline.
+  <fullname>-ws       /v1/browsers and /v1/boxes (CDP and shell WebSockets and their REST
+                      siblings) over the HTTP/1.1 Service port: no request timeout.
+  <fullname>-sandbox  Ports inside boxes (and, with sandbox.domain, the E2B layer), HTTP/1.1,
+                      no request timeout. With sandbox.domain: everything on *.<domain>. With
+                      sandbox.suffix: on *.<parent domain>, only requests whose Host header is
+                      exactly a box host (a fully anchored regular expression).
+
+Gateway API picks the longest matching prefix across the routes of one hostname, so /v1/boxes
+goes to the WebSocket route and the rest of /v1 to the API route; no regular expressions are
+needed. The internal listener and the metrics port are never
+routed.
+*/ -}}
+{{- $a := .Values.agentbox }}
+{{- $fullname := include "agentbox.fullname" . }}
+{{- $g := .Values.global }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ $g.gateway }}
+      namespace: {{ $g.gatewayNamespace }}
+  hostnames:
+    - {{ $a.host | quote }}
+    {{- range $a.hostAliases }}
+    - {{ . | quote }}
+    {{- end }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1
+        # Protected-resource metadata (RFC 9728).
+        - path:
+            type: PathPrefix
+            value: /.well-known
+        # Relay discovery document and JWKS, fetched by AWS STS without a token.
+        - path:
+            type: PathPrefix
+            value: /relay
+      backendRefs:
+        - name: {{ $fullname }}
+          port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullname }}-streams
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ $g.gateway }}
+      namespace: {{ $g.gatewayNamespace }}
+  hostnames:
+    - {{ $a.host | quote }}
+    {{- range $a.hostAliases }}
+    - {{ . | quote }}
+    {{- end }}
+  rules:
+    - matches:
+        # /mcp, /mcp/boxes/{id}, /mcp/toolsets/{name}; /a2a/agents/{name}; /agentbox.v1.*.
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: {{ $fullname }}
+          port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullname }}-ws
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ $g.gateway }}
+      namespace: {{ $g.gatewayNamespace }}
+  hostnames:
+    - {{ $a.host | quote }}
+    {{- range $a.hostAliases }}
+    - {{ . | quote }}
+    {{- end }}
+  rules:
+    - matches:
+        # /v1/browsers/{id}/cdp (CDP proxy) and /v1/boxes/{id}/shell (terminal) are WebSockets.
+        - path:
+            type: PathPrefix
+            value: /v1/browsers
+        - path:
+            type: PathPrefix
+            value: /v1/boxes
+      backendRefs:
+        - name: {{ $fullname }}
+          port: 8088
+{{- if eq (include "agentbox.hasSandbox" .) "true" }}
+---
+# Untrusted web content from inside boxes, on host names of its own (architecture §8.1).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullname }}-sandbox
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ $a.sandbox.gateway | default $g.gateway }}
+      namespace: {{ $a.sandbox.gatewayNamespace | default $g.gatewayNamespace }}
+      {{- with $a.sandbox.sectionName }}
+      sectionName: {{ . }}
+      {{- end }}
+  {{- if $a.sandbox.domain }}
+  hostnames:
+    # https://<port>-<box id>.<domain> and https://api.<domain> (E2B).
+    - {{ printf "*.%s" $a.sandbox.domain | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: {{ $fullname }}
+          port: 8088
+  {{- else }}
+  hostnames:
+    # https://<port>-<box id><suffix>: one label under the parent domain. Other routes may use
+    # this wildcard hostname too, so the rule below is the only thing that selects box traffic.
+    - {{ printf "*.%s" (include "agentbox.sandboxParent" .) | quote }}
+  rules:
+    # Exactly one rule, and it must stay this narrow: a path match alone would take every
+    # request of every host under the parent domain. The expression is anchored at both ends
+    # and matches the whole Host header of a box (see the helper agentbox.sandboxHostRegex).
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+          headers:
+            - name: Host
+              type: RegularExpression
+              value: {{ include "agentbox.sandboxHostRegex" . | quote }}
+      backendRefs:
+        - name: {{ $fullname }}
+          port: 8088
+  {{- end }}
+{{- end }}
+{{- if $g.envoyGateway }}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: {{ $fullname }}-api
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ $fullname }}
+  timeout:
+    http:
+      requestTimeout: {{ $a.routes.apiRequestTimeout }}
+---
+# Long-lived streams and WebSockets: no request timeout, idle connections closed after
+# routes.streamIdleTimeout. No healthCheck block: it breaks mixed gRPC and HTTP routing.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: {{ $fullname }}-streams
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ $fullname }}-streams
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ $fullname }}-ws
+    {{- if eq (include "agentbox.hasSandbox" .) "true" }}
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ $fullname }}-sandbox
+    {{- end }}
+  connection:
+    bufferLimit: 32768
+  timeout:
+    http:
+      requestTimeout: 0s
+      connectionIdleTimeout: {{ $a.routes.streamIdleTimeout }}
+{{- end }}

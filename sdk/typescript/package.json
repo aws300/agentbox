@@ -1,0 +1,27 @@
+{
+  "name": "@agentbox/sdk",
+  "license": "Apache-2.0",
+  "version": "0.1.0",
+  "description": "Thin client for agentbox: isolated boxes, cloud browsers, web search and managed agents on Amazon Bedrock AgentCore",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2"
+  }
+}

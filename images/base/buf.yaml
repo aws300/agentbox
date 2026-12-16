@@ -1,0 +1,4 @@
+# The envd interface definitions boxd implements a subset of. See spec/README.md.
+version: v2
+modules:
+  - path: spec/envd

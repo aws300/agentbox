@@ -1,0 +1,1001 @@
+ 
+ Sandbox | ChatGPT Learn
+For the complete documentation index, see llms.txt . Markdown versions of documentation pages are available by appending
+ .md to the page URL.
+ ChatGPT API Dashboard 
+ Try ChatGPT 
+ Language 
+ Loading languages… 
+ Theme Theme 
+ Home 
+ API Overview 
+ Get started with the OpenAI API 
+ Models 
+ Explore models and compare capabilities 
+ Agents 
+ Build persistent agents on hosted infrastructure 
+ Tools 
+ Connect models to tools and data 
+ Audio & voice 
+ Build speech and realtime voice experiences 
+ Production 
+ Deploy and scale your API integrations 
+ Training 
+ Build practical skills with guided API training 
+ API reference 
+ Explore endpoints, parameters, and responses 
+ ChatGPT Plugins 
+ Extend ChatGPT and Codex 
+ Sign in with ChatGPT 
+ Apps powered by your user's ChatGPT plan 
+ Commerce 
+ Build commerce flows in ChatGPT 
+ Agent Access 
+ Allow verified ChatGPT browser visits to your website 
+ Ads 
+ Publish and measure ads in ChatGPT 
+ Workspace Agents 
+ Trigger published ChatGPT workspace agents 
+ ChatGPT + Codex user docs 
+ Guides and product docs for ChatGPT and Codex 
+ Use cases 
+ Example workflows and tasks teams can take on with ChatGPT or Codex 
+ Docs 
+ Use cases 
+ Training 
+ Resources 
+ Resources Showcase 
+ Demo apps to get inspired 
+ Blog 
+ Learnings and experiences from developers 
+ Cookbook 
+ Notebook examples for building with OpenAI models 
+ API playground 
+ Try the APIs and explore the code behind each example 
+ Learn 
+ Docs, videos, and demo apps for building with OpenAI 
+ Community 
+ Programs, meetups, and support for builders 
+ Overview Features Configuration Developers Security Administration Use Cases Resources 
+ Search the docs 
+ Search docs 
+ Suggested
+ responses create reasoning_effort realtime prompt caching 
+ Primary navigation Home API ChatGPT Docs Use cases Training Resources Resources 
+ Search docs 
+ Suggested
+ responses create reasoning_effort realtime prompt caching 
+ Overview Models Agents Tools Audio & voice Production Training API reference 
+ Docs Overview 
+ Home 
+ Get started 
+ Quickstart 
+ Using GPT-6.3 
+ Key concepts 
+ API credits for ChatGPT subscribers 
+ Core concepts 
+ Responses API 
+ Decisions API 
+ Conversation state 
+ Background mode 
+ Streaming 
+ WebSocket mode 
+ Mid-turn steering 
+ Persistent reasoning 
+ Multi-agent 
+ Webhooks 
+ File inputs 
+ Audio understanding 
+ Video understanding 
+ Compaction 
+ Counting tokens 
+ SDKs and CLI 
+ OpenAI SDK 
+ OpenAI CLI 
+ Cloud providers 
+ Amazon Bedrock 
+ Google Cloud 
+ Resources 
+ Changelog 
+ Tokenizer 
+ Deprecations 
+ Supported countries 
+ OpenAI Crawlers 
+ Terms and policies 
+ Legacy APIs 
+ Migrate from Agent Builder 
+ Migrate from Evals 
+ Fine-tuning Optimization cycle 
+ Supervised fine-tuning 
+ Vision fine-tuning 
+ Best practices 
+ Graders 
+ Assistants API Migration guide 
+ Model catalog 
+ Choose a model 
+ Pricing 
+ Model selection 
+ Text and code 
+ Text generation 
+ Code generation 
+ Structured output 
+ Prompting 
+ Overview 
+ Prompt engineering 
+ Citation formatting 
+ Migration guide 
+ Prompt generation 
+ Frontend prompting 
+ Reasoning 
+ Reasoning models 
+ Reasoning best practices 
+ Images 
+ Images and vision Image input cost calculator 
+ Image generation Overview 
+ Image prompting 
+ Realtime and audio 
+ Audio and speech 
+ Getting started 
+ Voice agents 
+ Specialized models 
+ Embeddings 
+ Moderation 
+ CSAM classifier 
+ Overview 
+ Agents API 
+ Overview 
+ Quickstart 
+ Architecture 
+ Configuring Agents 
+ Sessions Run and continue sessions 
+ Events and items 
+ Memory and history 
+ Manage sessions 
+ Scheduled automations 
+ Automatic review 
+ Webhooks 
+ Environments and sandboxes OpenAI-hosted sandboxes 
+ Self-hosted sandboxes 
+ Sandbox lifecycle 
+ Pre-warm sandboxes 
+ Sandbox security 
+ Files and artifacts 
+ Tools and integrations Web search 
+ Computer use 
+ Functions 
+ MCP connections 
+ Plugins 
+ Vaults 
+ Multi-agent 
+ Observability and usage 
+ Tracing 
+ Errors and recovery 
+ API reference 
+ Bedrock Managed Agents 
+ Agents SDK 
+ Overview 
+ Quickstart 
+ Agent definitions 
+ Models and providers 
+ Running agents 
+ Sandbox agents 
+ Orchestration 
+ Guardrails 
+ Results and state 
+ Integrations and observability 
+ Evaluate agent workflows 
+ ChatKit 
+ Overview 
+ Server setup 
+ Customize 
+ Widgets 
+ Actions 
+ Overview 
+ Function calling 
+ Search and retrieval 
+ Web search 
+ File search 
+ Retrieval 
+ Connect tools and data 
+ MCP servers 
+ Secure MCP Tunnel 
+ Build tool workflows 
+ Skills 
+ Tool search 
+ Programmatic tool calling 
+ Async tool calling 
+ Computer and code 
+ Shell 
+ Computer use Integration recipes 
+ Driver reference 
+ Apply Patch 
+ Code interpreter 
+ Media 
+ Image generation 
+ Video understanding 
+ Overview 
+ GPT-Live 
+ Getting started 
+ Prompting 
+ Managing sessions 
+ Delegation and tools 
+ Migrate to GPT-Live 
+ Partner integrations 
+ Realtime API 
+ Getting started 
+ Prompting 
+ Managing conversations 
+ Voice activity detection 
+ Tools and MCP 
+ Build with voice 
+ Voice agents 
+ Connect voice to Decisions 
+ Custom voices 
+ Cost optimization 
+ Connections 
+ WebRTC 
+ WebRTC with WARP 
+ WebSockets 
+ Telephony and SIP 
+ Server-side controls 
+ Audio processing 
+ Audio understanding 
+ File transcription 
+ Live transcription 
+ Live translation 
+ Text to speech 
+ Audio in Chat Completions 
+ Go live 
+ Production best practices 
+ API keys and service accounts 
+ Deployment checklist 
+ Performance and quality 
+ Keep the prefix unchanged 
+ Fast mode 
+ Ultrafast mode 
+ Latency optimization 
+ Predicted Outputs 
+ Accuracy optimization 
+ Evaluation 
+ Evaluation best practices 
+ Promptfoo 
+ Cost and throughput 
+ Cost optimization 
+ Prompt caching Prompt cache diagnostics 
+ Batch 
+ Flex processing 
+ Reserved Tier 
+ Safety and governance 
+ Safety best practices 
+ Red teaming 
+ Daybreak 
+ Safety checks Safety classifiers 
+ Cybersecurity checks 
+ Misalignment monitoring 
+ Enforcement notifications 
+ Under-18 guidance 
+ CSAM guidance 
+ Content provenance 
+ Your data 
+ Data residency 
+ Private Safety Processing 
+ Permissions 
+ Infrastructure and access 
+ Terraform provider Overview 
+ Projects and access 
+ Service accounts 
+ Rate limits and spend 
+ Model, tool, and data controls 
+ Import and reconciliation 
+ Private Link 
+ IP allowlist 
+ Organization blocking 
+ Mutual TLS 
+ Workload identity federation Federation rules 
+ X.509 certificates 
+ Kubernetes 
+ AWS 
+ Microsoft Azure 
+ Google Cloud 
+ Oracle Cloud Infrastructure 
+ GitHub Actions 
+ SPIFFE 
+ Idira 
+ IP egress ranges 
+ Operations 
+ Health alerts 
+ Rate limits 
+ Spend limits 
+ Admin APIs 
+ Error codes 
+ Home 
+ Training 
+ Agents API 
+ GPT-Live 
+ Decisions API 
+ Security and Guardrails 
+ Overview Plugins Sign in with ChatGPT Commerce Agent Access Ads Workspace Agents ChatGPT + Codex user docs Use cases 
+ Docs Overview 
+ Home 
+ Quickstart 
+ Core concepts 
+ Plugin architecture 
+ Skills 
+ MCP server 
+ Plan 
+ Brainstorm use cases 
+ Define tools 
+ Build 
+ Build an MCP server 
+ Add UI to your MCP server (optional) 
+ Add events to your MCP server (optional) 
+ Extensions 
+ Authenticate users 
+ Build skills 
+ Package your plugin 
+ Examples 
+ Test and publish 
+ Connect and test your plugin 
+ Submit and publish 
+ Submit desktop-only plugins 
+ Plugin analytics 
+ Submission error reference 
+ Conversion specs 
+ Restaurant reservation spec 
+ Get Quote spec 
+ Product checkout spec 
+ Guides 
+ UI guidelines 
+ Optimize Metadata 
+ Submit a Claude Code plugin 
+ Widget origin migration 
+ Security & Privacy 
+ Troubleshooting 
+ Resources 
+ Changelog 
+ Plugin guidelines 
+ MCP server review requirements 
+ Plugin UI reference 
+ Checkout API reference 
+ Home 
+ Quickstart 
+ Request a client ID 
+ Identity 
+ On your website 
+ In your iOS or Android app 
+ In your ChatGPT plugin 
+ Account security notification 
+ ChatGPT plan usage 
+ Overview 
+ UI/UX guidelines 
+ Registration and sign-in 
+ Accounts and sessions 
+ Models and inference 
+ Codex app-server 
+ Self-hosted VMs 
+ Token reference 
+ Errors and recovery 
+ Preview limitations 
+ Home 
+ Partner Playbook Overview 
+ Commerce Partner Playbook 
+ Submit product feeds 
+ Help ensure cloud browser access 
+ Accept payments 
+ Build a plugin 
+ Integrate Sign in with ChatGPT 
+ Claim your business 
+ Product feeds · Reference 
+ Product feed schema 
+ Ads Overview 
+ Measurement 
+ Measurement Pixel 
+ Multiple Pixels (Advanced) 
+ Image Tag 
+ Conversions API 
+ Supported Events 
+ Advertiser API 
+ Overview 
+ API Partner Setup 
+ Campaign Management 
+ Bidding & Budgets 
+ Targeting 
+ Product Feeds 
+ Upload creative assets 
+ Hotel Feeds (limited beta) 
+ Conversion Tracking 
+ Reporting 
+ Insights queries 
+ Troubleshooting 
+ Account Management 
+ API Reference 
+ Introduction 
+ Authentication 
+ Home 
+ Get started 
+ Trigger workspace agent runs 
+ Authenticate with Workspace Agent access tokens 
+ Overview Features Configuration Developers Security Administration Use Cases Resources 
+ Docs Security 
+ Home 
+ Get started 
+ Quickstart 
+ Get started with ChatGPT 
+ Use ChatGPT for work 
+ Meet dots 
+ Import from another agent 
+ Foundations 
+ Prompting 
+ Working with agents 
+ Model selection 
+ Personalize ChatGPT 
+ Skills & Plugins 
+ Permissions 
+ Explore 
+ What's new 
+ Models 
+ Pricing 
+ Glossary 
+ Available on 
+ ChatGPT desktop app 
+ ChatGPT mobile app 
+ ChatGPT on the web 
+ Codex CLI 
+ Codex IDE extension 
+ Codex Cloud 
+ Releases 
+ Changelog 
+ Feature Maturity 
+ Open Source 
+ Overview 
+ Workflows 
+ Projects and chats 
+ Build plugins 
+ Visualizations 
+ Scheduled tasks 
+ Long-running work 
+ Notifications 
+ Pets 
+ Codex Micro 
+ Capabilities 
+ Browser 
+ Computer use 
+ Skydive 
+ Voice 
+ Composer Predictions 
+ Plugins 
+ Sign in with ChatGPT 
+ Web search 
+ Image generation 
+ Image inputs 
+ Appshots 
+ Browser extension 
+ Work with files 
+ Sites 
+ Overview 
+ Create a site 
+ Data and connections 
+ Publish and share 
+ Manage a site 
+ Usage and cost 
+ dots 
+ Meet dots 
+ Getting started 
+ Messaging 
+ Tasks and memory 
+ Computers and apps 
+ Controls 
+ ChatGPT Space 
+ Overview 
+ Getting started 
+ Pages 
+ Work with agents 
+ Collaboration 
+ Reference 
+ Commands 
+ Slash commands 
+ Settings 
+ Troubleshooting 
+ Overview 
+ Customization 
+ Overview 
+ Memories 
+ Computer History 
+ Config file 
+ Config Basics 
+ Advanced Config 
+ Config Reference 
+ Environment Variables 
+ Sample Config 
+ Agent configuration 
+ AGENTS.md 
+ Subagents 
+ Speed 
+ Rules 
+ Extend ChatGPT and Codex 
+ Record & Replay 
+ MCP 
+ Linux 
+ Desktop app 
+ Windows 
+ Desktop app 
+ Windows sandbox 
+ WSL 
+ Overview 
+ Development workflows 
+ Code review 
+ Integrated terminal 
+ Extend and automate 
+ Build skills 
+ Site tools (WebMCP) 
+ Annotations Extensibility 
+ Hooks 
+ Environments 
+ Modes 
+ Local environments 
+ Git worktrees 
+ Dev box 
+ Codex Cloud 
+ Cloud environments 
+ Build with Codex 
+ Codex SDK 
+ App Server 
+ GitHub Action 
+ Non-interactive mode 
+ Third-party integrations 
+ GitHub 
+ GitLab (Beta) 
+ Slack 
+ Linear 
+ Reference 
+ CLI customization 
+ Developer commands 
+ Developer settings 
+ Overview 
+ Permissions 
+ Profiles 
+ Sandboxing 
+ Auto-review 
+ Agent approvals & security 
+ Codex Security 
+ Overview 
+ Daybreak Defense Factory Setup 
+ Findings and fixes 
+ Import scanner findings 
+ Security Review 
+ Improving the threat model 
+ Notifications 
+ FAQ 
+ Codex Security plugin Quickstart 
+ Run a security scan 
+ Run a deep scan 
+ Review code changes 
+ Use the Security workbench 
+ Triage a backlog 
+ Fix findings 
+ Propose security hardening 
+ Write vulnerability reports 
+ Export and track findings 
+ Changelog 
+ Codex Security CLI Quickstart 
+ Run bulk scans 
+ CI/CD Overview 
+ GitHub Actions 
+ GitLab CI/CD 
+ Reference 
+ FAQ 
+ Codex Security SDK 
+ Cyber safety 
+ Models & Trusted Access 
+ Recommended configuration 
+ Overview 
+ Getting started 
+ Admin rollout guide 
+ Admin plugin 
+ Feature Configuration 
+ Dots 
+ Space 
+ Sites 
+ Teams and Team Tasks 
+ ChatGPT in Slack and Teams 
+ Workspace connections 
+ Local computer access for Work Cloud and dots 
+ Identity and access 
+ Authentication overview 
+ Groups and provisioning 
+ Dynamic groups 
+ User lifecycle management 
+ Roles and workspace permissions 
+ Personal access tokens 
+ Service accounts 
+ Configuration 
+ Windows app and CLI deployment 
+ NFS home directories 
+ Manage app updates 
+ Managed configuration Desktop browser policies 
+ Self-host configuration 
+ Codex security cookbook 
+ Remote connections 
+ Workspace model availability 
+ Advanced deployment 
+ Overview 
+ Amazon Bedrock 
+ Google Cloud 
+ GovCloud deployment 
+ Connect to a gateway 
+ Roll out a gateway 
+ ChatGPT EDU 
+ Education plans 
+ Higher education setup 
+ ChatGPT 
+ Overview 
+ Cloud security 
+ Local security 
+ Usage and cost 
+ Admin FAQ 
+ Collaboration and sharing 
+ GPTs and sharing 
+ Plugins and connections 
+ Plugin controls 
+ Import and sync plugins from GitHub 
+ Skill controls 
+ Migrate custom GPTs to plugins 
+ Usage and analytics 
+ Workspace analytics 
+ Usage Insights 
+ Analytics API 
+ Security and compliance 
+ Governance 
+ Agent security 
+ Safety and security in dots 
+ Prisma AIRS 
+ HIPAA configuration 
+ Compliance API and audit events 
+ Home 
+ All use cases 
+ Home 
+ Videos 
+ Showcase 
+ OpenAI Academy 
+ Online trainings 
+ Community 
+ Codex Ambassadors 
+ Codex for Students 
+ Codex for Open Source 
+ Events 
+ Blog 
+ Company blog 
+ Developer blog 
+ Home 
+ All use cases 
+ Collections 
+ Productivity & Collaboration 
+ Business Operations 
+ Data Science 
+ Web development 
+ Game development 
+ Native development 
+ Production systems 
+ Security 
+ Finance 
+ Sales 
+ Life Sciences 
+ Education 
+ Home 
+ Courses 
+ Walkthroughs 
+ Training by role 
+ Business users 
+ Builders 
+ Admins 
+ Training by product 
+ ChatGPT 
+ Codex 
+ Dots 
+ Sites 
+ API Platform 
+ Home 
+ Videos 
+ Showcase 
+ OpenAI Academy 
+ Online trainings 
+ Community 
+ Codex Ambassadors 
+ Codex for Students 
+ Codex for Open Source 
+ Events 
+ Blog 
+ Company blog 
+ Developer blog 
+ Showcase Blog Cookbook API playground Learn Community 
+ Docs Showcase 
+ All posts 
+ Recent 
+ Building a photorealistic browser game with GPT-6.3 Astra 
+ Evaluating and tuning GPT-Live conversations with Audio Understanding 
+ Production monitoring with Codex 
+ Building security review into your SDLC with Codex Security 
+ How I stay in the flow with Ultrafast 
+ Topics 
+ General 
+ API 
+ Apps SDK 
+ Audio 
+ Codex 
+ Life sciences 
+ Home 
+ Topics 
+ Sign-in with ChatGPT 
+ Agents 
+ Evals 
+ Multimodal 
+ Text 
+ Guardrails 
+ Optimization 
+ ChatGPT 
+ Codex 
+ gpt-oss 
+ Contribute 
+ Cookbook on GitHub 
+ Home 
+ OpenAI Developers plugin 
+ Docs MCP 
+ Categories 
+ Demo apps 
+ Videos 
+ Topics 
+ Agents 
+ Audio & Voice 
+ Computer Use 
+ Codex 
+ Evals 
+ gpt-oss 
+ Fine-tuning 
+ Image generation 
+ Scaling 
+ Tools 
+ Video generation 
+ Community 
+ Programs 
+ Codex Ambassadors Meet the ambassadors 
+ Codex for Students 
+ Student Collective 
+ Codex for Open Source 
+ OpenAI for Startups 
+ Spaces 
+ Events 
+ Developer Forum 
+ Discord 
+ Reddit 
+ X 
+ API Dashboard 
+ Try ChatGPT 
+Ask AI
+ Overview 
+ Permissions
+ Profiles 
+ Sandboxing 
+ Auto-review 
+ Agent approvals & security 
+ Codex Security
+ Overview 
+ Daybreak Defense Factory Setup 
+ Findings and fixes 
+ Import scanner findings 
+ Security Review 
+ Improving the threat model 
+ Notifications 
+ FAQ 
+ Codex Security plugin Quickstart 
+ Run a security scan 
+ Run a deep scan 
+ Review code changes 
+ Use the Security workbench 
+ Triage a backlog 
+ Fix findings 
+ Propose security hardening 
+ Write vulnerability reports 
+ Export and track findings 
+ Changelog 
+ Codex Security CLI Quickstart 
+ Run bulk scans 
+ CI/CD Overview 
+ GitHub Actions 
+ GitLab CI/CD 
+ Reference 
+ FAQ 
+ Codex Security SDK 
+ Cyber safety
+ Models & Trusted Access 
+ Recommended configuration 
+ ChatGPT desktop app 
+ Copy Page 
+ Sandbox 
+ Copy Page 
+ How sandboxing works across ChatGPT and Codex clients
+ ChatGPT desktop app 
+ The sandbox is the boundary that lets the agent act autonomously without giving it
+unrestricted access to your machine. When a local chat runs commands in the
+ ChatGPT desktop app , Codex CLI , or IDE extension , those commands run inside a
+constrained environment instead of running with full access by default.
+ That environment defines what the agent can do on its own, such as which files it
+can modify and whether commands can use the network. When a task stays inside
+those boundaries, the agent can keep moving without stopping for confirmation. When
+it needs to go beyond them, the approval flow takes over.
+ Sandboxing and approvals are different controls that work together. The
+sandbox defines technical boundaries. The approval policy decides when the
+agent must stop and ask before crossing them.
+ What the sandbox does 
+ The sandbox applies to spawned commands, not just to built-in file
+operations. If the agent runs tools like git , package managers, or test runners,
+those commands inherit the same sandbox boundaries.
+ Codex uses platform-native enforcement on each OS. The implementation differs
+between macOS, Linux, WSL2, and native Windows, but the idea is the same across
+surfaces: give the agent a bounded place to work so routine tasks can run
+autonomously inside clear limits.
+ Why it matters 
+ The sandbox reduces approval fatigue. Instead of asking you to confirm every
+low-risk command, the agent can read files, make edits, and run routine project
+commands within the boundary you already approved.
+ It also gives you a clearer trust model for agentic work. You aren’t just
+trusting the agent’s intentions; you are trusting that the agent is operating
+inside enforced limits. That makes it easier to let the agent work independently
+while still knowing when it will stop and ask for help.
+ Getting started 
+ The default permissions mode applies sandboxing automatically.
+ Prerequisites 
+ On macOS , sandboxing works out of the box using the built-in Seatbelt
+framework.
+ On Windows , Codex uses the native Windows
+sandbox when you run in PowerShell and the
+Linux sandbox implementation when you run in WSL2.
+ On Linux and WSL2 , install bubblewrap with your package manager first:
+ Choose an option 
+ Ubuntu/Debian Fedora 
+ sudo apt install bubblewrap 
+ sudo dnf install bubblewrap 
+ Codex uses the first bwrap executable it finds on PATH . If no bwrap 
+executable is available, Codex falls back to a bundled helper, but that helper
+requires support for unprivileged user namespace creation. Installing the
+distribution package that provides bwrap keeps this setup reliable.
+ Codex surfaces a startup warning when bwrap is missing or when the helper
+can’t create the needed user namespace. On distributions that restrict this
+AppArmor setting, prefer loading the bwrap AppArmor profile so bwrap can
+keep working without disabling the restriction globally.
+ Ubuntu AppArmor note: On Ubuntu 25.04, installing bubblewrap from
+Ubuntu’s package repository should work without extra AppArmor setup. The
+ bwrap-userns-restrict profile ships in the apparmor package at
+ /etc/apparmor.d/bwrap-userns-restrict .
+ On Ubuntu 24.04, Codex may still warn that it can’t create the needed user
+namespace after bubblewrap is installed. Copy and load the extra profile:
+ sudo apt update 
+ sudo apt install apparmor-profiles apparmor-utils 
+ sudo install -m 0644 \ 
+ /usr/share/apparmor/extra-profiles/bwrap-userns-restrict \ 
+ /etc/apparmor.d/bwrap-userns-restrict 
+ sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict 
+ apparmor_parser -r loads the profile into the kernel without a reboot. You
+can also reload all AppArmor profiles:
+ sudo systemctl reload apparmor.service 
+ If that profile is unavailable or does not resolve the issue, you can disable
+the AppArmor unprivileged user namespace restriction with:
+ sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns= 0 
+ Local computer access with Work Cloud 
+ For tasks using Local computer access with Work Cloud, OpenAI’s cloud coordinates the conversation. Sandbox restrictions depend on where each step runs:
+ Cloud execution: Work cloud containers use existing Work Cloud policies. Desktop browser site rules do not automatically apply to cloud browsers.
+ Local execution: Supported local execution requirements govern steps on a connected computer.
+ For Work with local access and dots, supported Global policy applies to the shared cloud orchestrator when managed policy is enabled. Work cloud containers and dots cloud computers use their own execution configuration and requirements. Test local and cloud execution separately to confirm which controls apply in each environment. A policy for one environment doesn’t grant access to another.
+ Within a policy, the order from highest to lowest is OS-specific environment override → all-OS environment override → Global. A higher-priority policy wins even when a lower-priority policy is more specific. For local execution, MDM and legacy managed-device requirements take precedence over Agent Security, which takes precedence over the device’s system requirements file.
+ Review Managed configuration for field-specific merge rules and runtime limits, and check the effective file and network restrictions in Work local security and Work cloud security .
+ How permissions work 
+ Use the permissions control for your surface to change how Codex handles local
+actions.
+ Approvals determine when Codex pauses before an action, while the sandbox
+determines which files and network resources commands can access. When an
+approval offers different scopes, such as approving once or for the session,
+choose the narrowest scope that lets the task continue. Keep the project
+boundary as the default; use separate projects or worktrees instead of
+broadening access across unrelated repositories.
+ For cloud tasks, ChatGPT runs code and shell commands in a managed, isolated environment.
+Workspace policy and tool-specific controls determine which capabilities are
+available. When the setting is available, use Settings > Data controls > Work
+network access to manage network access for code and shell commands. Turn on
+ Allow public internet access to let those commands reach the public
+internet. When it’s off, commands can reach only required hostnames from a
+managed allowlist.
+ Web search, plugins, and the remote browser have separate controls.
+Changes take effect after the current code or shell run finishes and Work
+refreshes its execution environment. ChatGPT web doesn’t expose the local
+Codex sandbox or approval-mode selector.
+ In the ChatGPT desktop app, use the permissions control beneath the composer.
+Depending on your configuration, the menu can include Ask for approval ,
+ Approve for me for eligible approval requests, Full access , and named or
+custom permissions profiles.
+ Select a mode to explore this documentation example. This doesn't change your ChatGPT or Codex permissions.
+ Do anything Approve for me 
+ GPT-6 Astra Light 
+ How should ChatGPT actions be approved? Learn more 
+ Ask for approval Always ask to edit external files and use the internet 
+ Approve for me Only ask for actions detected as potentially unsafe 
+ Full access Unrestricted access to the internet and any file on your computer 
+ Custom (config.toml) Uses permissions defined in config.toml 
+ Approve for me
+ Approve for me keeps the same workspace-write sandbox as Ask for approval, but eligible approval requests are routed through automatic review instead of showing a prompt for manual approval. More details about automatic review .
+ Sandbox workspace-write 
+ Approvals policy on-request 
+ Reviewer auto_review 
+ In the CLI, enter
+ /permissions 
+to open the permissions picker and change the active permissions profile.
+ In the IDE extension, use the permissions control beneath the composer.
+Depending on your configuration, the menu can include Ask for approval ,
+ Approve for me for eligible approval requests, Full access , and named or
+custom permissions profiles.
+ Switch mode
+ Chat 
+ Agent 
+ Agent (full access) 
+ Configure defaults 
+ To start with the same behavior every time, set defaults in config.toml .
+ Config basics explains how it works, and the
+ Configuration reference documents the exact keys for
+ sandbox_mode , approval_policy , approvals_reviewer , and
+ sandbox_workspace_write.writable_roots . Use those settings to decide how much
+autonomy the agent gets by default, which directories it can write to, when it
+should pause for approval, and who reviews eligible approval requests.
+ At a high level, the common sandbox modes are:
+ read-only : The agent can inspect files, but it can’t edit files or run
+commands without approval.
+ workspace-write : The agent can read files, edit within the workspace, and run
+routine local commands inside that boundary. This is the default low-friction
+mode for local work.
+ danger-full-access : The agent runs without sandbox restrictions. This removes
+the filesystem and network boundaries and should be used only when you want
+the agent to act with full access.
+ The common approval policies are:
+ on-request : The agent works inside the sandbox by default and asks when it
+needs to go beyond that boundary.
+ never : The agent doesn’t stop for approval prompts.
+ Codex and ChatGPT no longer support untrusted as a selectable approval
+policy. If an existing configuration uses that value, see Migrate from the
+retired untrusted approval
+policy .
+ When approvals are interactive, you can also choose who reviews them with
+ approvals_reviewer :
+ user : approval prompts surface to the user. This is the default.
+ auto_review : eligible approval prompts go to a reviewer agent (see
+ automatic review ).
+ Full access means using sandbox_mode = "danger-full-access" together with
+ approval_policy = "never" . By contrast, the lower-risk local automation
+preset is sandbox_mode = "workspace-write" together with
+ approval_policy = "on-request" , or the matching CLI flags
+ --sandbox workspace-write --ask-for-approval on-request . You can then keep
+ approvals_reviewer = "user" for manual approvals or set
+ approvals_reviewer = "auto_review" for automatic approval review.
+ If you need the agent to work across more than one directory, writable roots let
+you extend the places it can modify without removing the sandbox entirely. If
+you need a broader or narrower trust boundary, adjust the default sandbox mode
+and approval policy instead of relying on one-off exceptions.
+ When a workflow needs a specific exception, use rules . Rules
+let you allow, prompt, or forbid command prefixes outside the sandbox, which is
+often a better fit than broadly expanding access. For IDE-specific settings
+entry points, see Codex IDE extension settings .
+ Automatic review, when available, doesn’t change the sandbox boundary. It’s
+one possible approvals_reviewer for approval requests at that boundary, such
+as sandbox escalations, blocked network access, or side-effecting tool calls
+that still need approval. Actions already allowed inside the sandbox run
+without extra review. For the reviewer lifecycle, trigger types, denial
+semantics, and configuration details, see
+ automatic review .
+ Platform details live in the platform-specific docs. For native Windows setup,
+behavior, and troubleshooting, see Windows . For admin
+requirements and organization-level constraints on sandboxing and approvals, see
+ Agent approvals & security .
+ Previous 
+ Profiles 
+ Next 
+ Auto-review 
+ Ask AI 
+Docs agent
+Loading docs agent...
+ 

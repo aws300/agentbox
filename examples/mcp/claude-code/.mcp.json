@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "agentbox": {
+      "type": "http",
+      "url": "https://agentbox.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${AGENTBOX_TOKEN}"
+      }
+    }
+  }
+}

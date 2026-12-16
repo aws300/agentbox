@@ -1,0 +1,58 @@
+syntax = "proto3";
+
+package agentbox.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/aws300/agentbox/backend/pkg/pb/agentbox/v1;agentboxv1";
+
+// SearchService searches the web (AgentCore Web Search). Results are third-party content
+// and must be treated as untrusted input.
+service SearchService {
+  // Search runs one query.
+  rpc Search(SearchRequest) returns (SearchResponse) {
+    option (google.api.http) = {
+      post: "/v1/search"
+      body: "*"
+    };
+  }
+}
+
+message SearchRequest {
+  string query = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+  // 1 to 25. Defaults to 10.
+  int32 max_results = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 25
+  }];
+  // Only results from these domains. Merged with the administrator's lists.
+  repeated string include_domains = 3 [(buf.validate.field).repeated.max_items = 50];
+  // No results from these domains.
+  repeated string exclude_domains = 4 [(buf.validate.field).repeated.max_items = 50];
+  // Only results published at or after this time.
+  google.protobuf.Timestamp published_after = 5;
+  // Only results published at or before this time.
+  google.protobuf.Timestamp published_before = 6;
+  // ISO 3166-1 alpha-2 country of the searcher, for example "US".
+  string country = 7 [(buf.validate.field).string = {
+    max_len: 2
+    pattern: "^(|[A-Za-z]{2})$"
+  }];
+}
+
+message SearchResponse {
+  repeated SearchResult results = 1;
+}
+
+// SearchResult is one web page. All fields are untrusted third-party content.
+message SearchResult {
+  string title = 1;
+  string url = 2;
+  string text = 3;
+  google.protobuf.Timestamp publish_time = 4;
+}

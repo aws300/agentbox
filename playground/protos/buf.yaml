@@ -1,0 +1,21 @@
+version: v2
+modules:
+  - path: .
+deps:
+  - buf.build/bufbuild/protovalidate
+  # google/api/annotations.proto: the google.api.http bindings every backend serves REST from.
+  - buf.build/googleapis/googleapis
+lint:
+  use:
+    - STANDARD
+    - PROTOVALIDATE
+  ignore_only:
+    # auth.v1 is the sign-in API of the project template, a wire contract shared with its
+    # frontend; it predates STANDARD. playground.v1 follows STANDARD in full.
+    RPC_REQUEST_RESPONSE_UNIQUE:
+      - auth/v1
+    RPC_RESPONSE_STANDARD_NAME:
+      - auth/v1
+breaking:
+  use:
+    - FILE

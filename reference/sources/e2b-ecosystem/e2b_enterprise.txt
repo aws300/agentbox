@@ -1,0 +1,205 @@
+ Enterprise | E2B — The AI Agent Cloud 
+ Skip to main content 
+ Enterprise 
+ Resources 
+ Company 
+ Pricing 
+ Docs 
+ 15.3K Sign up Sign in Console Book a Demo 
+ Run agents your 
+ security team can sign off on. 
+ Every agent session runs in its own Firecracker microVM. Control egress per sandbox and keep credentials outside the guest. Run in E2B Cloud or in your own AWS, GCP, or Azure account. 
+ Talk to an engineer Read the security docs 
+ SOC 2 Type II
+ Apache-2.0 runtime
+ BYOC on AWS, GCP, and Azure
+ 3B+
+ sandboxes started
+ 27M+
+ monthly SDK downloads
+ 94
+ of the Fortune 100 signed up
+ BYOC
+ on AWS, GCP, and Azure
+ Trusted in production by
+ View all customers 
+ Security Untrusted code. 
+ Its own kernel. 
+ Each control below is in the docs. The runtime is Apache-⁠2.0, so your team can read what it is approving.
+ SESSION 0 1
+ kernel 6.1
+ pid 1 · /home/user
+ SESSION 0 2
+ kernel 6.1
+ pid 1 · /home/user
+ HOST · KVM 2 × FIRECRACKER 
+ ONE MICROVM PER SESSION · NO SHARED KERNEL
+ Isolation
+ A microVM with its own kernel per session. A kernel exploit inside the sandbox still needs a Firecracker escape to reach the host.
+ Docs 
+ : 3000 https://3000-{sandbox_id}.e2b.app 
+ : 8080 https://8080-{sandbox_id}.e2b.app 
+ EGRESS allow api.openai.com 
+ deny 0.0.0.0/0 
+ Network
+ Egress allow and deny per sandbox. Bring your own proxy. Public URLs can require a token.
+ Docs 
+ SANDBOX
+ POST /v1/charges
+ Authorization: $STRIPE_KEY
+ EGRESS PROXY
+ POST /v1/charges
+ Authorization: sk_live_•••••••• 
+ VALUE NEVER ENTERS THE SANDBOX
+ Secrets
+ Values resolve at egress. No API response, log, or sandbox holds them.
+ cpu 71% 
+ 00:00 00:30 01:00 
+ Observability
+ Metrics and logs to your OTLP endpoint. Every lifecycle event as a signed webhook.
+ SECURITY
+DOCUMENTATION
+ SOC 2 Type II
+ Observation period · 12 months
+ AUDITOR ATTESTED · ON REQUEST
+ Compliance
+ SOC 2 Type II. Reports and DPA in the trust center. HIPAA BAA on request.
+ Trust center 
+ Runtime Apache-2.0 · The only open-source hosted microVM sandbox platform · security@e2b.dev 
+ Visit the trust center 
+ Deployment Same API. 
+ Your boundary. 
+ Run the data plane where your data must stay. Use the same SDK, CLI, and API across every deployment option. Change deployment without rewriting your integration.
+ Select a
+deployment
+ Available E2B Cloud 
+ Available BYOC 
+ In development Private cloud 
+ Available E2B Embed 
+ Where it runs
+ E2B Cloud 
+ Your cloud 
+ Control plane 
+ Control plane 
+ Sandboxes 
+ Sandboxes 
+ E2B Cloud · Available E2B control plane. Data plane · US, EU, APAC 
+ Compare deployment options Compare E2B Cloud BYOC Private cloud E2B Embed 
+ Data path Google Cloud, operated by E2B. One microVM per session. Client to your VPC, never through E2B Cloud. Aggregate CPU and memory metrics and control-plane API traffic reach E2B. Nothing leaves Control plane and Firecracker sandboxes on one node. Nothing leaves it. 
+ Keys and storage Managed by E2B on Google Cloud Your IAM role, VPC, storage, and cloud audit log Yours Yours 
+ Provisioning Sign up Terraform and machine images on AWS, GCP, or Azure. E2B provisions, monitors, and operates the cluster. Terraform, inside your network Docker Compose, Terraform on AWS, GCP, or Azure, or Kubernetes 
+ Best for Most teams start here Regulated data, selling into enterprises Air-gapped, sovereign, and on-prem networks Self-hosting, embedding in your product, customer tenancies 
+ E2B Cloud Available 
+ E2B Cloud 
+ Your cloud 
+ Control plane 
+ Control plane 
+ Sandboxes 
+ Sandboxes 
+ E2B control plane. Data plane · US, EU, APAC Data path Google Cloud, operated by E2B. One microVM per session. 
+ Keys and storage Managed by E2B on Google Cloud 
+ Provisioning Sign up 
+ Best for Most teams start here 
+ BYOC Available 
+ Private cloud In development 
+ E2B Embed Available 
+ Private cloud and on-prem design partners welcome · Embed is an Apache-⁠2.0 single-node package. Requires Linux x86-⁠64 with KVM.
+ Talk BYOC with us Install E2B Embed 
+ Security overview What the security review asks. 
+ The controls behind the answers.
+Shared by E2B Cloud and BYOC.
+ Shared security controls
+ Control outbound requests.
+ Allow or deny by IP, CIDR, or domain.
+ Bring your own SOCKS5 proxy. Fails closed.
+ Resolve secrets at egress.
+ Short-lived OIDC identity tokens.
+ Workload identity for cloud access without static keys.
+ Observe session activity.
+ OTLP metrics and logs on Enterprise, with signed lifecycle webhooks.
+ Telemetry uses best-effort delivery.
+ Give reviewers the evidence.
+ SOC 2 Type II report, penetration test report, and DPA in the Trust Center.
+ HIPAA BAA and questionnaire on request.
+ Where the deployments differ.
+ TLS in transit on both deployments.
+ Where the deployments differ. Control E2B Cloud BYOC 
+ Network placement E2B-managed infrastructure
+ Your VPC
+ Internal load balancer with VPC peering or Private Link
+ Regions US, EU, and APAC
+ Your region
+ Encryption at rest Google Cloud default encryption
+ Your own controls
+ Provisioning Managed service
+ Terraform and machine images
+ E2B provisions and monitors the cluster
+ E2B Cloud
+ BYOC
+ Network placement Regions Encryption at rest Provisioning 
+ Network placement
+ E2B Cloud E2B-managed infrastructure
+ BYOC Your VPC
+ Internal load balancer with VPC peering or Private Link
+ Regions
+ E2B Cloud US, EU, and APAC
+ BYOC Your region
+ Encryption at rest
+ E2B Cloud Google Cloud default encryption
+ BYOC Your own controls
+ Provisioning
+ E2B Cloud Managed service
+ BYOC Terraform and machine images
+ E2B provisions and monitors the cluster
+ SLA and support terms are set in your Enterprise agreement. Discord and support@e2b.dev on every plan.
+ SSO and SCIM are included. RBAC is planned. Ask about timelines.
+ Have a questionnaire?
+ Send it before the call.
+ Open Trust Center 
+ In production E2B gives us a fast, secure way to run AI-generated code at scale, so we can ship workflow automation our enterprise customers trust.
+ Rahul Behal — Co-⁠founder 
+ 10,000 to 15,000 concurrent sandboxes for agents serving financial institutions, with Claude Managed Agents and E2B. Read the story 
+ A general-purpose agent for millions of users, each task in its own machine. Read the story 
+ 27 tools per agent on a full machine, in production. Read the story 
+ How teams buy Usage-based
+ Start on Hobby or Pro. Billed per second for CPU and RAM while a sandbox runs. Paused sandboxes are not billed.
+ See pricing 
+ Committed use
+ A one-year minimum usage commit. Higher concurrency at lower rates, custom session length and resources, and an Enterprise agreement with SLA and support terms.
+ BYOC
+ Enterprise plan. E2B provisions and operates the cluster in your AWS, GCP, or Azure account.
+ Contact
+ Talk to engineers, not a sales funnel. 
+ The first call is with an engineer who can answer your security and scale questions. 
+ An architecture review for your boundary: Cloud, BYOC, or private. 
+ Your security questionnaire, answered by the engineers who built the isolation. 
+ Pricing for your concurrency and regions. 
+ Talk to an engineer Read the docs 
+ in production · 3B+ sandboxes started 
+ Follow us on:
+ SOC 2 · HIPAA Trust center 
+ Company
+ About 
+ Careers 
+ Contact 
+ Security 
+ Brand assets 
+ E2B for Research 
+ E2B for Startups 
+ Resources
+ All Resources 
+ Blog 
+ Case studies 
+ Cookbook 
+ Docs 
+ Open source 
+ Product updates 
+ Talks 
+ System Dark Light 
+ English 简体中文 
+ © 2026 FoundryLabs, inc. dba E2B. All rights reserved. 
+ All Systems Operational 
+ Privacy 
+ Terms 
+ Security 
+ 

@@ -1,0 +1,61 @@
+# Go
+*.test
+*.out
+*.prof
+coverage.txt
+backend/server
+backend/cmd/*/server
+viewer/backend/server
+viewer/backend/cmd/*/server
+images/base/boxd
+vendor/
+
+# Node (viewer/frontend)
+node_modules/
+viewer/frontend/dist/
+viewer/frontend/dist-unmangled/
+viewer/frontend/.vite/
+viewer/frontend/coverage/
+*.tsbuildinfo
+
+# Python (sdk/python)
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.egg-info/
+sdk/python/dist/
+
+# TypeScript SDK build output
+sdk/typescript/dist/
+
+# Helm
+charts/*.tgz
+charts/charts/
+charts/Chart.lock
+
+# Rendered deploy values (scripts/render-values.sh) may hold secrets
+deploy-values.yaml
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# IDE and OS
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Patch leftovers
+*.orig
+*.rej
+
+# Live-deployment specifics and secrets; never committed
+deploy/live/

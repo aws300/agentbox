@@ -1,0 +1,55 @@
+# The sandbox suffix form: for a cluster with one wildcard certificate (*.example.com) and a
+# shared Gateway, where a separate sandbox domain is not available. Ports inside boxes are
+# served as https://<port>-<box id>-sbx.example.com.
+#
+# Read "The sandbox suffix form" in deploy/README.md first. In short: the sandbox route is on
+# the hostname *.example.com, which other applications may use, and takes only requests whose
+# Host header is exactly a box host; box content shares the registrable domain with everything
+# else under example.com (weaker isolation than agentbox.sandbox.domain); the E2B layer is not
+# available. Every account id, hostname and ARN is an example.
+agentbox:
+  host: agentbox.example.com
+  sandbox:
+    suffix: -sbx.example.com
+  irsaRoleArn: arn:aws:iam::111122223333:role/agentbox-pod
+  config:
+    issuers:
+      - name: corp
+        issuer: https://auth.example.com
+        discovery: https://auth.example.com/.well-known/openid-configuration
+        audience: https://agentbox.example.com
+        algorithms: [RS256]
+        access_token: {typ: [at+jwt]}
+        partition: [project_id]
+        owner: {subject: sub}
+        principal_kinds:
+          user: {absent: [act]}
+    policy:
+      inline: |
+        @id("tools")
+        permit (principal, action in [Action::"box:create", Action::"box:stop", Action::"box:exec",
+                                      Action::"box:files", Action::"box:port"],
+                resource == Environment::"tools");
+    relay:
+      kms_key_id: arn:aws:kms:us-west-2:111122223333:key/00000000-0000-0000-0000-000000000000
+    aws:
+      region: us-west-2
+      data_plane_role_arn: arn:aws:iam::111122223333:role/agentbox-data-plane
+      maintenance_role_arn: arn:aws:iam::111122223333:role/agentbox-maintenance
+    environments:
+      - name: code
+        backend: code_interpreter
+        version: "1"
+        code_interpreter: {identifier: aws.codeinterpreter.v1}
+      - name: tools
+        backend: runtime
+        version: "1"
+        description: Custom image that serves a web application on port 3000.
+        runtime:
+          arn: arn:aws:bedrock-agentcore:us-west-2:111122223333:runtime/agentbox_tools-abc123
+          qualifier: DEFAULT
+          daemon: boxd
+          daemon_port: 49983
+          allowed_ports: [49983, 3000]
+          ports: [3000]
+        max_session_ttl: 8h

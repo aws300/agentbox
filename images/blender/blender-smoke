@@ -1,0 +1,21 @@
+#!/bin/sh
+# Smoke test of the Blender environment: render a small scene with Cycles on
+# the CPU and check that the result is a PNG image.
+#
+#   blender-smoke [OUTPUT.png [WIDTH HEIGHT SAMPLES]]
+set -eu
+
+out="${1:-/workspace/blender-smoke.png}"
+[ $# -gt 0 ] && shift
+
+rm -f "$out"
+blender -b --factory-startup -P /usr/local/share/agentbox/blender-smoke.py -- "$out" "$@" 2>&1 \
+  | grep -E '^(Blender |RENDER_SECONDS=|Error|Traceback)' || true
+
+# The PNG signature.
+if [ "$(head -c 8 "$out" 2>/dev/null | od -An -tx1 | tr -d ' \n')" != "89504e470d0a1a0a" ]; then
+  echo "blender-smoke: $out is not a PNG image" >&2
+  exit 1
+fi
+
+echo "blender-smoke: ok: $out ($(wc -c < "$out") bytes)"

@@ -1,0 +1,322 @@
+ 
+ 使用E2B SDK接入Agent Sandbox-容器计算服务 ACS-阿里云帮助中心
+ 大模型 产品 解决方案 权益 定价 AI 应用市场 伙伴 服务 了解阿里云 
+ 查看 "" 全部搜索结果 
+ AI 助理
+ 文档 备案 控制台 
+ 官方文档 
+ 产品概述 
+ 快速入门 
+ 操作指南 
+ 安全合规 
+ 服务支持 
+ 开发参考 
+ 首页 
+ 容器计算服务 ACS 
+ 操作指南 
+ Agent Sandbox 
+ 快速开始 
+ 使用E2B SDK接入Agent Sandbox 
+ 使用E2B SDK接入Agent Sandbox
+ 更新时间： 
+ 复制 MD 格式 产品详情 
+ 我的收藏 
+ 本文介绍如何通过 E2B SDK 接入 ACS Agent Sandbox 。
+ 背景信息
+ ACS Agent Sandbox 兼容 E2B SDK，您可以使用 E2B SDK 创建、管理和连接 Sandbox 实例。 Agent Sandbox 基于 OpenKruise Agents 实现 E2B 协议兼容，支持两种 E2B 协议：
+ 原生协议（Native Protocol） ：每个 Sandbox 按端口使用独立子域名，访问格式为 <PORT>-<SANDBOX_ID>.DOMAIN ，API 入口为 api.DOMAIN 。需要泛域名 DNS 解析和 TLS 证书，适合生产环境。
+ 私有协议（Private Protocol） ：所有 Sandbox 共享同一域名，通过 URL 路径区分，访问格式为 DOMAIN/kruise/<SANDBOX_ID>/<PORT> ，API 入口为 DOMAIN/kruise/api 。仅需单域名，简化网络配置并降低证书成本。
+ 对比项 
+ 原生协议 
+ 私有协议 
+ 域名要求
+ 泛域名（ *.your.domain.com ）
+ 单域名（ your.domain.com ）
+ TLS 证书
+ 泛域名证书
+ 单域名证书
+ E2B SDK 要求
+ 原生支持
+ 需安装 kruise-agents 扩展包
+ 适用场景
+ 生产环境
+ 测试验证、快速集成
+ 安装组件 
+ 说明 
+ 如已安装组件，请升级 ack-agent-sandbox-controller 组件版本至 v0.5.14-release.1 及以上，升级 ack-sandbox-manager 组件版本至 v0.6.0 及以上。
+ 登录 容器计算服务控制台 ，在左侧导航栏选择 集群列表 。
+ 在 集群列表 页面，单击目标集群名称，然后在左侧导航栏，选择 组件管理 。
+ 安装 ack-agent-sandbox-controller 组件。
+ 首次安装需要先 授权 AliyunCSManagedAgentSandboxRole 角色访问您的云资源，参数可先按照默认设置，如有额外并发需求，可再提升对应资源规格。
+ 关于该组件功能的详细说明，请参见 ack-agent-sandbox-controller 。
+ 安装 Ingress Controller 组件。
+ 安装 ACS 支持的任一 Ingress Controller 组件，用于从集群外部访问 sandbox-manager 服务。后续步骤以 安装 ALB Ingress Controller 为例，新建一个公网类型的 ALB 实例。
+ 准备 E2B 域名。准备域名、域名解析和申请证书的详细操作，请参见 配置域名证书 。
+ 若使用 ALB Ingress Controller，还需同时为 ALB 实例和 Ingress 新增 HTTPS:443 监听配置。
+ 更新 AlbConfig，为 ALB 实例新增 HTTPS:443 监听。 
+ 在左侧导航栏，选择 工作负载 > 自定义资源 。在 资源对象浏览器 页签中，搜索 AlbConfig，然后单击搜索结果。
+ 在 AlbConfig 资源对象列表中，找到目标资源 alb ，单击其右侧 操作 列下的 YAML 编辑 。
+ 新增 spec.listeners.port: 443 和 spec.listeners.protocol: HTTPS 字段，然后单击 确定 。
+ spec:
+ config:
+ addressAllocatedMode: Fixed
+ addressType: Internet
+ zoneMappings:
+ - vSwitchId: vsw-xxx
+ - vSwitchId: vsw-xxx
+ listeners:
+ - port: 80
+ protocol: HTTP
+ - port: 443
+ protocol: HTTPS 
+ 更新 Ingress，关联 HTTPS:443 监听。 
+ 在左侧导航栏，选择 网络 > 路由 。在 sandbox-manager 路由右侧 操作 栏中，单击 更新 。
+ 添加以下配置，单击 确定 。
+ 注解 ： alb.ingress.kubernetes.io/listen-ports: [{"HTTP": 80}, {"HTTPS": 443}] 
+ 安装 ack-sandbox-manager 组件。
+ 配置组件参数。
+ 修改 className 为 alb （即上一步中安装的 Ingress Controller 创建的 IngressClass），修改 domain 为实际域名，修改 adminApiKey 为自定义 API Key，其他配置保持默认。组件安装完成后会在 sandbox-system 命名空间中创建一个名为 sandbox-manager 的路由。
+ 详细参数说明 
+ 配置项 
+ 参数 
+ 说明 
+ sandboxManager
+ replicaCount
+ sandbox-manager 实例个数，默认值为 3。
+ E2B
+ domain
+ E2B 域名，请参考 配置域名证书 。
+ Enable E2B_API_KEY verification
+ 是否开启 API_KEY 鉴权，默认开启。
+ adminApiKey
+ 开启鉴权后，首次安装时通过该配置项来指定最初的 Key。请替换为自定义的 API Key。
+ Controller
+ logLevel
+ controller 日志等级，默认为 1。
+ resources.requests.cpu
+ controller CPU 资源请求，默认为 2。
+ resources.requests.memory
+ controller 内存资源请求，默认为 4Gi。
+ Proxy
+ resources.requests.cpu
+ proxy CPU 资源请求，默认为 2。
+ resources.requests.memory
+ proxy 内存资源请求，默认为 4Gi。
+ Ingress
+ className 
+ 集群中已配置的 IngressClass 名称，如 alb 、 mse 。
+ 重要 
+ E2B v2.25 以上的 SDK 对 API_KEY 有格式要求， 建议设置成满足如下正则表达式的格式： e2b_[0-9a-f]+
+ E2B admin key 主要用来创建和管理其他 key，具有较大权限，请妥善保存，并建议参照 多租户管理 文档， 创建普通 key，用于日常沙箱操作。
+ 步骤一：创建预热池 
+ 单击左侧导航栏 自定义资源 ，选择 资源定义（CustomResourceDefinition） 页签，单击 使用 YAML 创建资源 。
+ 使用以下 YAML 创建 SandboxSet 资源。ack-sandbox-manager 会自动监听并识别该资源，同步初始化名为 code-interpreter 的沙箱模板配置。
+ apiVersion: agents.kruise.io/v1alpha1
+kind: SandboxSet
+metadata:
+ name: code-interpreter
+ namespace: default
+spec:
+ runtimes:
+ - name: csi # 支持 CSI 挂载能力，新建的 Sandbox 会被注入对应的 Sidecar
+ - name: agent-runtime # 注入 envd 等环境管理工具
+ replicas: 4
+ template:
+ metadata:
+ labels:
+ alibabacloud.com/acs: "true"
+ alibabacloud.com/compute-class: agent-sandbox # Agent Sandbox 实例类型 
+ alibabacloud.com/compute-qos: default # 算力质量 default
+ spec:
+ automountServiceAccountToken: false
+ containers:
+ - image: registry-cn-zhangjiakou-vpc.ack.aliyuncs.com/acs/code-interpreter:v1.6 # 替换成实际集群所在的地域
+ imagePullPolicy: IfNotPresent
+ name: sandbox
+ resources:
+ limits:
+ cpu: "1"
+ memory: 1Gi
+ requests:
+ cpu: "1"
+ memory: 1Gi
+ ephemeral-storage: 30Gi
+ terminationGracePeriodSeconds: 30 
+ 关于 SandboxSet CRD 各字段的详细含义及高级配置，请参见 Sandbox CRD 字段说明 。
+ 重要 
+ code-interpreter 镜像仅用于测试环境验证。如需在生产环境中部署，请务必进行必要的安全加固。详细镜像说明请在下方展开查看。
+ code-interpreter 镜像使用说明 
+ 镜像拉取 ： registry-cn-zhangjiakou-vpc.ack.aliyuncs.com/acs/code-interpreter 镜像是 ACS 基于 e2b-code-interpreter 项目制作的示例镜像，兼容 E2B 客户端的 run_code 接口。为了提高镜像拉取速度可将镜像地址中的地域修改为实际的地域名字，或去除 -vpc 通过公网拉取。
+ 使用自定义镜像 ：如需使用 E2B code-interpreter（直接使用或作为 base 镜像），推荐选择 ACS 提供的版本化镜像。ACS 不保证运行时与 E2B 官方 latest 镜像的兼容性。如需要使用自定义镜像，请确保镜像满足以下条件：
+ 包含 cp、mv、mkdir 等基础指令。
+ 包含 bash 且可执行文件位于 /bin/bash 。
+ 使用自定义镜像时，E2B 的 run_code 方法暂时无法使用。
+ 单击左侧导航栏 容器组 ，选择对应的命名空间，查看已创建的 code-interpreter  Sandbox。
+ 可通过 kubectl get sbs 命令查看 SandboxSet 资源，其中 AVAILABLE 表示已就绪的 Sandbox 数量。 
+ 步骤二：安装 E2B SDK
+ E2B SDK 目前支持 Python、Java、Go 等多种编程语言。本文以 Python 语言为例进行说明，如需了解其他语言的详细集成指南，请参考 e2b-client 。
+ 安装 Python 3.11 及以上版本。
+ 安装 E2B Python SDK。
+ pip install "e2b==2.66.0" "e2b-code-interpreter==2.11.14" 
+ 重要 
+ 上述命令将 e2b 固定为 2.66.0。请查看 ack-sandbox-manager 版本记录 ，按实际安装的组件版本选择兼容的 SDK 版本。自 Python SDK e2b==2.51.0 起， Sandbox.create() 和 Sandbox.connect() 分别改为调用 POST /v2/sandboxes 和 POST /v2/sandboxes/{id}/connect ，当前服务端已兼容上述 v2 端点。 e2b 版本的最低要求为 2.7.0。详情请参见 E2B Python SDK 2.51.0 发布说明 。
+ e2b-code-interpreter 依赖 e2b 。上述命令固定的 2.11.14 版本支持通过 E2B_SANDBOX_URL 访问。上述接口切换边界仅针对 Python SDK。
+ 步骤三：配置域名
+ 使用步骤五中的方式一（原生协议）或方式三（私有协议 HTTPS）时，按照本步骤配置域名和客户端的 E2B_DOMAIN ，客户端与组件配置必须一致。
+ 使用方式二（E2B URL 参数）或方式四（端口转发）时，客户端无需设置 E2B_DOMAIN，请按照对应方式配置 URL 参数。
+ 域名的注册与解析请参考 云解析 DNS 。 
+ 配置组件
+ 以下以 ALB Ingress Controller 为例，详细操作请参考 安装组件及配置 。
+ 在 集群列表 页面，单击目标集群名称，然后在左侧导航栏，选择 组件管理 。
+ 在控制台 组件管理 中，搜索 ack-sandbox-manager 组件，单击 配置 并修改组件的 domain 
+ 参数为您的实际域名。
+ domain 参数不带 * 前缀。例如域名为 *.sandbox.example.com ，则 domain 配置为 sandbox.example.com 。 
+ （可选）如仅需通过 HTTP 协议访问 sandbox-manager（无需配置 TLS 证书），在同一配置界面取消勾选 Whether to enable TLS for ingress 。
+ 配置客户端
+ 在本地环境中设置以下环境变量。
+ E2B_DOMAIN 的值必须与 ack-sandbox-manager 组件的 domain 参数完全一致，否则 SDK 无法连接到 sandbox-manager 服务。 # 设置E2B_DOMAIN，与组件domain参数保持一致
+export E2B_DOMAIN=<YOUR_E2B_DOMAIN>
+# 设置E2B_API_KEY，与组件adminApiKey参数保持一致
+export E2B_API_KEY=<YOUR_API_KEY> 
+ （可选）步骤四：安装证书 
+ 如需通过 HTTPS 访问 sandbox-manager，需安装 TLS 证书。建议使用受信任的 CA 证书。各种证书申请及配置方式，请参考以下文档：
+ （推荐）方式一： 使用 cert-manager 管理证书 
+ 方式二：使用自签证书 
+ 方式三：采用正式证书（以 Let's Encrypt 为例） 
+ 检查 Secret 是否成功创建以及类型是否正确（应为 kubernetes.io/tls）：
+ kubectl get secret sandbox-manager-tls -n sandbox-system 
+ 步骤五：选择集成方式连接 Sandbox
+ 重要 
+ 创建和运行 Sandbox 会产生资源费用，预热池副本也会占用资源。请在使用后及时释放不再需要的 Sandbox，并关注预热池资源。计费规则及具体费用请参见 计费概述 。
+ 根据您的网络环境和需求，选择以下集成方式之一连接 Sandbox。
+ 以下示例中的 code-interpreter  为占位名，需替换为您实际创建的 SandboxSet 名称。
+ 方式一：集群外通过原生协议访问 ：生产环境推荐，需泛域名和 TLS 证书。
+ 方式二：通过 E2B URL 参数访问 ：无需泛域名和调用 patch_e2b()，要求 e2b 版本不低于 2.7.0。
+ 方式三：集群外通过私有协议访问（HTTPS） ：单域名即可，降低部署门槛。
+ 方式四：端口转发到本地调试
+ ：适合本地开发调试。
+ 方式一：集群外通过原生协议访问
+ 通过泛域名将请求路由到 sandbox-manager 服务，每个 Sandbox 使用独立子域名。适合生产环境。
+ 配置泛域名 DNS 解析，将 *.your.domain.com 解析到集群 Ingress 的外部 IP。并为泛域名 
+ 配置证书
+ 。
+ 示例代码。
+ from e2b_code_interpreter import Sandbox
+sbx = Sandbox.create(template="code-interpreter")
+print(f"sandbox id: {sbx.sandbox_id}")
+execution = sbx.run_code("print('hello, world')")
+print(f"run code result: {execution}")
+sbx.kill() 
+ 方式二：通过 E2B URL 参数访问
+ 通过 E2B SDK 原生支持的 URL 参数，访问 sandbox-manager 和 sandbox-gateway 服务，无需配置泛域名 DNS 解析或调用 patch_e2b() 。该方式要求 Python SDK e2b 版本不低于 2.7.0。
+ 准备两个公网域名，并分别路由到对应的 Ingress 端点：
+ api.your.domain.com ：路由到 sandbox-manager 的控制面域名。 api. 前缀为固定要求，不可替换为其他子域名。
+ gateway.your.domain.com ：路由到 sandbox-gateway 的数据面域名。该域名可以使用任意子域名，推荐使用 gateway 。
+ 将两个域名分别解析到对应 Ingress 入口。在集群的 网络 > 路由 页面检查路由规则，确认控制面域名指向 sandbox-manager 的 8080 端口，数据面域名指向 sandbox-gateway 的 7788 端口。若实际规则不同，请按集群的入口配置调整后再使用本方式；域名解析与证书须与实际入口一致。
+ 安装同时覆盖 api.your.domain.com 和 gateway.your.domain.com 的 TLS 证书 。
+ 配置客户端环境变量。
+ export E2B_API_URL="https://api.your.domain.com"
+export E2B_SANDBOX_URL="https://gateway.your.domain.com"
+export E2B_API_KEY=<YOUR_API_KEY> 
+ 使用 E2B SDK 创建 Sandbox，无需额外 patch。示例代码。
+ from e2b import Sandbox
+# E2B_API_URL 和 E2B_SANDBOX_URL 会自动从环境变量读取
+sandbox = Sandbox.create(template="code-interpreter")
+print(f"sandbox id: {sandbox.sandbox_id}")
+sandbox.kill() 
+ 集群内访问： 当客户端、sandbox-manager 和 sandbox-gateway 位于同一集群时，可以使用 Kubernetes Service 地址配置环境变量，无需配置公网 DNS 解析：
+ 重要 
+ 该方式通过 HTTP 明文在集群内传输请求，仅推荐用于 E2E 测试等内部验证场景，或经过严格安全评估后使用。
+ export E2B_API_URL="http://sandbox-manager.sandbox-system.svc.cluster.local:8080"
+export E2B_SANDBOX_URL="http://sandbox-gateway.sandbox-system.svc.cluster.local:7788"
+export E2B_API_KEY=<YOUR_API_KEY> 
+ 如果未安装独立的 sandbox-gateway 组件，可以将 E2B_SANDBOX_URL 也指向 sandbox-manager，继续使用其内置流量代理，但不推荐这种方式。 
+ 重要 
+ 使用上层扩展库时，请注意以下版本和功能限制：
+ e2b-code-interpreter ：低于 2.9.0 的版本在连接 Jupyter 服务时不支持读取 E2B_SANDBOX_URL ，因此 Sandbox.run_code 、 Sandbox.create_code_context 、 Sandbox.remove_code_context 、 Sandbox.list_code_contexts 和 Sandbox.restart_code_context 不支持本接入方式。本文安装的 2.9.2 版本支持该参数。
+ e2b-desktop ： desktop.stream.get_url 和 desktop.stream.start 的视频流访问不支持本接入方式。
+ 如需使用低于 2.9.0 版本的 e2b-code-interpreter 的上述功能，或使用 e2b-desktop 的视频流功能，请选择 方式一（原生协议） 或 方式三（私有协议 HTTPS） 。
+ 方式三：集群外通过私有协议访问（HTTPS）
+ 通过单域名和 URL 路径区分不同 Sandbox，仅需单域名证书即可。适合测试验证和快速集成。
+ 域名的注册与解析请参考 云解析 DNS 。 
+ 安装 kruise-agents 扩展包。
+ pip install "git+https://github.com/openkruise/agents.git#subdirectory=sdk/customized_e2b" 
+ 配置单域名 DNS 解析，将 your.domain.com 解析到集群 Ingress 的外部 IP。并为单域名 
+ 配置证书
+ 。
+ 示例代码。
+ 使用私有协议时，必须在导入 E2B SDK 之前调用 patch_e2b() ，以将 E2B SDK 的请求路由切换为私有协议路径。集群外通过 HTTPS 访问时传入 https=True 。 from kruise_agents.patch_e2b import patch_e2b
+patch_e2b(https=True)
+from e2b_code_interpreter import Sandbox
+sbx = Sandbox.create(template="code-interpreter")
+print(f"sandbox id: {sbx.sandbox_id}")
+execution = sbx.run_code("print('hello, world')")
+print(f"run code result: {execution}")
+sbx.kill() 
+ 方式四：端口转发到本地调试
+ 通过 kubectl 将 sandbox-manager 和 sandbox-gateway 的 Service 端口分别转发到本地，适合本地开发调试。
+ 在一个终端中转发 sandbox-manager 的控制面端口，并保持命令运行。
+ kubectl port-forward -n sandbox-system service/sandbox-manager 18080:8080 
+ 在另一个终端中转发 sandbox-gateway 的数据面端口，并保持命令运行。
+ kubectl port-forward -n sandbox-system service/sandbox-gateway 17788:7788 
+ 18080 和 17788 为本地端口，可根据端口占用情况调整。调试完成后，在两个终端中分别按 Ctrl+C 停止端口转发。 
+ 在运行 SDK 的终端中设置环境变量。该方式无需设置 E2B_DOMAIN 或调用 patch_e2b()。
+ export E2B_API_URL="http://localhost:18080"
+export E2B_SANDBOX_URL="http://localhost:17788"
+export E2B_API_KEY=<YOUR_API_KEY> 
+ 使用 步骤二 安装的 E2B SDK 创建 Sandbox 并执行代码。
+ from e2b_code_interpreter import Sandbox
+sandbox = Sandbox.create(template="code-interpreter")
+print(f"sandbox id: {sandbox.sandbox_id}")
+print(sandbox.run_code("print('hello, world')"))
+sandbox.kill() 
+ E2B API 兼容性说明
+ 下表以本文固定安装的 Python SDK 版本为准。
+ E2B API 兼容性对照表 
+ API 
+ 是否支持 
+ 说明 
+ Sandbox.create 
+ 支持
+ 创建并获取 Sandbox 实例
+ Sandbox.get_info / Sandbox.list 
+ 支持
+ 查询 Sandbox 信息
+ Sandbox.kill / Sandbox.beta_pause 
+ 支持
+ 生命周期管理
+ Sandbox.connect / Sandbox.set_timeout 
+ 支持
+ 连接和超时管理
+ Sandbox.run_code / Sandbox.commands.run 
+ run_code 需 Sandbox 镜像内置 code-interpreter 服务。 
+ 支持
+ 代码执行和命令运行
+ Sandbox.files.read / Sandbox.files.write 
+ 支持
+ 文件读写操作
+ Sandbox.upload_url / Sandbox.download_url 
+ 不支持
+ 通过预签名 URL 上传下载
+ logs / metrics / network 
+ 不支持
+ -
+ lifecycle events / volumes 
+ 不支持
+ -
+ 上一篇：配置Sidecar容器自动注入 下一篇：Sandbox CRD字段说明 
+ 该文章对您有帮助吗？
+ 反馈 
+ 为什么选择阿里云
+ 什么是云计算 全球基础设施 技术领先 稳定可靠 安全合规 分析师报告 大模型
+ 大模型服务平台 千问大模型 模型市场 产品和定价
+ 全部产品 免费试用 产品动态 产品定价 配置报价器 云上成本管理 技术内容
+ 技术解决方案 帮助文档 开发者社区 天池大赛 阿里云认证 权益
+ 免费试用 解决方案免费试用 高校计划 推荐返现计划 服务
+ 基础服务 企业增值服务 迁云服务 官网公告 健康看板 信任中心 关注阿里云
+ 关注阿里云公众号或下载阿里云APP，关注云资讯，随时随地运维管控云服务
+ 联系我们：4008013260
+ 法律声明 Cookies 政策 廉正举报 安全举报 联系我们 加入我们 
+ 友情链接
+ 阿里巴巴集团 淘宝网 千问AI平台 千问办公 天猫 全球速卖通 阿里巴巴国际交易市场 1688 阿里妈妈 飞猪 阿里云计算 万网 高德 UC 友盟 优酷 钉钉 支付宝 达摩院 淘宝海外 阿里云盘 © 2009-现在 Aliyun.com 版权所有 增值电信业务经营许可证： 浙B2-20080101 域名注册服务机构许可： 浙D3-20210002 
+ 浙公网安备 33010602009975号 

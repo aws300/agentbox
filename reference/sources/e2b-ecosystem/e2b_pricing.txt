@@ -1,0 +1,153 @@
+ Pricing | E2B — The AI Agent Cloud 
+ Skip to main content 
+ Enterprise 
+ Resources 
+ Company 
+ Pricing 
+ Docs 
+ 15.3K Sign up Sign in Console Book a Demo 
+ pricing
+ Pay for What You Run. 
+ Nothing More. 
+ Free Hobby tier, and paid upgrades to cover all needs. Separate usage costs. 
+ ↓ calculate your costs ↓ 
+ Hobby FREE
+ with $100 in credits (+usage costs)
+ See our cost calculator 
+ $100 one-time usage credit 
+ Sessions up to 1 hour 
+ 10 concurrent sandboxes 10 concurrent sandboxes The maximum number of sandboxes that can run at the same time. 
+ Up to 8 vCPUs and 8 GiB RAM
+per sandbox 
+ Start for Free (✓) No credit card required*
+ pro $150
+ /month (+usage costs)
+ See our cost calculator 
+ Everything in Hobby, usage billed by the second 
+ Sessions up to 24 hours 
+ 100 concurrent sandboxes, expandable to 1,100 
+ Up to 32 vCPUs and 32 GiB RAM
+on request 
+ SSO add-on 
+ Choose Pro (S) Billed through Stripe
+ Enterprise CUSTOM
+ (+usage costs)
+ See our cost calculator 
+ Committed usage, custom billing 
+ Multi-day and persistent sessions 
+ Tens of thousands of concurrent sandboxes 
+ Up to 32 vCPUs and 32 GiB RAM 
+ Optional BYOC deployment 
+ SSO and SCIM included 
+ Talk to an engineer ($) Custom deployment and billing
+ Add-ons Single sign-on (SSO)
+ One price per workspace, no per‑seat fee.
+ Hobby — Unavailable 
+ Pro $300/month 
+ Enterprise Included 
+ Single sign-on (SSO)
+ One price per workspace, no per‑seat fee.
+ Hobby Unavailable Pro $300/month Enterprise Included 
+ Extra concurrency
+ +500 sandboxes per pack, up to 1,100.
+ Hobby — Unavailable 
+ Pro $500/month 
+ Enterprise Included 
+ Extra concurrency
+ +500 sandboxes per pack, up to 1,100.
+ Hobby Unavailable Pro $500/month Enterprise Included 
+ Usage costs Workload 
+ pricing estimator 
+ We charge per second of a running sandbox. See a detailed breakdown below.
+ Compute Configuration
+ vCPUs 
+ RAM (GiB) 
+ Run Hours / Month 
+ Run Hours = total sandbox runtime.
+Example: 100 sandboxes × 10 hrs = 1,000 hrs 
+ Concurrency
+ Hobby · 10 concurrent Included Pro · 100 concurrent Included Pro+ · 600 concurrent +$500/mo Pro++ · 1,100 concurrent +$1,000/mo 
+ Add-ons
+ Single sign-on (SSO) + $300 /mo 
+ Pro Plan Monthly Cost
+ Usage Cost
+ $109
+ Pro Plan Base
+ $150
+ Concurrency Addon
+ $0
+ Total Monthly
+ $259
+ /mo
+ Max Concurrent Sandboxes 100 
+ Enterprise starts at a $2,000/mo commit, 500 concurrent included.
+ Get a quote 
+ Contact
+ Step 2 of 2
+ Need more compute? Pick a time 
+ Bigger sandboxes, more concurrency, or E2B in your own cloud. Book thirty minutes and we'll size it with you.
+ Thirty minutes, on video.
+The invite goes to . Change 
+ Work email Book a call 
+ Book a call 
+ No time that works? Email enterprise@e2b.dev with a few options.
+ Estimate your monthly costs
+ Estimate your monthly costs Estimate your monthly costs Estimate your monthly costs Estimate your monthly costs Estimate your monthly costs Estimate your monthly costs 
+ Estimate your monthly costs Estimate your monthly costs Estimate your monthly costs Estimate your monthly costs Estimate your monthly costs Estimate your monthly costs 
+ Rates Pricing 
+ guide 
+ We charge per second of a running sandbox. See a detailed breakdown below. 
+ vCPUs RAM Disk 
+ vCPUs Plan Costs 
+ 1 Hobby / Pro $0.000014/s 
+ 2 Hobby / Pro $0.000028/s 
+ 4 Hobby / Pro $0.000056/s 
+ 6 Hobby / Pro $0.000084/s 
+ 8 Hobby / Pro $0.000112/s 
+ 16 Pro (on request) / Enterprise $0.000224/s 
+ 32 Pro (on request) / Enterprise $0.000448/s 
+ Memory (GiB) Plan Costs 
+ 0.5 Hobby / Pro $0.00000225/s 
+ 1 Hobby / Pro $0.0000045/s 
+ 2 Hobby / Pro $0.0000090/s 
+ 4 Hobby / Pro $0.0000180/s 
+ 8 Hobby / Pro $0.0000360/s 
+ 16 Pro (on request) / Enterprise $0.0000720/s 
+ 32 Pro (on request) / Enterprise $0.0001440/s 
+ Disk (GiB) Plan Costs 
+ 10 Hobby Free 
+ 20 Pro Free 
+ Up to 32 vCPUs and 32 GiB RAM per sandbox on Pro ( on request ) and Enterprise.
+Defaults by template: base 2 vCPU / 512 MiB, code interpreter 2 vCPU / 2 GiB, desktop 8 vCPU / 8 GiB.
+ 3B+ sandboxes started 
+ Give every agent a machine 
+ Start Building Talk to an engineer 
+ $ pip install e2b // $ npm i e2b 
+ *Some accounts are asked to verify with a one-time $5 card payment to help prevent abuse. The $5 is added to your project as usage credits and is non-refundable.
+ Follow us on:
+ SOC 2 · HIPAA Trust center 
+ Company
+ About 
+ Careers 
+ Contact 
+ Security 
+ Brand assets 
+ E2B for Research 
+ E2B for Startups 
+ Resources
+ All Resources 
+ Blog 
+ Case studies 
+ Cookbook 
+ Docs 
+ Open source 
+ Product updates 
+ Talks 
+ System Dark Light 
+ English 简体中文 
+ © 2026 FoundryLabs, inc. dba E2B. All rights reserved. 
+ All Systems Operational 
+ Privacy 
+ Terms 
+ Security 
+ 

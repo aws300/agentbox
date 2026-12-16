@@ -1,0 +1,41 @@
+{{- $a := .Values.agentbox -}}
+agentbox {{ .Chart.AppVersion }} is installed as {{ include "agentbox.fullname" . }} in {{ .Release.Namespace }} ({{ include "agentbox.replicas" . }} replica(s)).
+
+  Public URL:      {{ include "agentbox.publicUrl" . }}
+  MCP:             {{ include "agentbox.publicUrl" . }}/mcp
+  Relay issuer:    {{ include "agentbox.publicUrl" . }}/relay
+{{- with $a.sandbox.domain }}
+  Sandbox domain:  *.{{ . }}
+{{- end }}
+{{- with $a.sandbox.suffix }}
+  Sandbox hosts:   <port>-<box id>{{ . }}
+{{- end }}
+{{- if .Values.viewer.enabled }}
+  View page:       https://{{ .Values.viewer.host }}
+{{- end }}
+{{- if .Values.playground.enabled }}
+  Playground:      https://{{ .Values.playground.host }}
+{{- end }}
+{{- if $a.sandbox.suffix }}
+
+The sandbox route shares the hostname *.{{ include "agentbox.sandboxParent" . }} with other routes and selects box
+traffic by an anchored Host expression. Check that a host of another application under that
+domain still answers as before (deploy/README.md, "The sandbox suffix form").
+{{- end }}
+
+Check that AWS can read the relay discovery document (needed before the IAM OIDC provider of
+deploy/cloudformation can be completed):
+  curl -fsS {{ include "agentbox.publicUrl" . }}/relay/.well-known/openid-configuration
+{{- $missing := list }}
+{{- if not $a.irsaRoleArn }}{{ $missing = append $missing "agentbox.irsaRoleArn (pod role)" }}{{ end }}
+{{- if not $a.config.issuers }}{{ $missing = append $missing "agentbox.config.issuers (at least one)" }}{{ end }}
+{{- if not (($a.config.relay | default dict).kms_key_id) }}{{ $missing = append $missing "agentbox.config.relay.kms_key_id" }}{{ end }}
+{{- if not (($a.config.aws | default dict).region) }}{{ $missing = append $missing "agentbox.config.aws.region" }}{{ end }}
+{{- if and (ne (($a.config.aws | default dict).credential_mode | default "") "ambient") (not (($a.config.aws | default dict).data_plane_role_arn)) }}{{ $missing = append $missing "agentbox.config.aws.data_plane_role_arn" }}{{ end }}
+{{- if $missing }}
+
+WARNING: these values are empty, so agentbox will refuse to start or every call will fail:
+{{- range $missing }}
+  - {{ . }}
+{{- end }}
+{{- end }}

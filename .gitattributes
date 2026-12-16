@@ -1,0 +1,9 @@
+# Files loaded byte for byte: Redis hashes each Lua script (EVALSHA), so a checkout must not
+# rewrite their line endings.
+backend/internal/state/lua/*.lua  text eol=lf
+# Shell scripts run in Linux containers and CI.
+*.sh                              text eol=lf
+# Generated code: collapsed in diffs.
+backend/pkg/pb/**                 linguist-generated=true
+viewer/backend/pkg/pb/**          linguist-generated=true
+images/base/gen/**                linguist-generated=true

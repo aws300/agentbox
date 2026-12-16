@@ -1,0 +1,40 @@
+{{- $a := .Values.agentbox }}
+{{- if $a.networkPolicy.enabled }}
+{{- $fullname := include "agentbox.fullname" . }}
+# Ingress of the backend pods. The public ports are open to any source (the Gateway's pods run
+# in another namespace, under labels this chart cannot know). The internal mTLS listener admits
+# only the viewer's backend and internal.allowedFrom: it must never be reachable from outside
+# the cluster (architecture §8.1). Egress is not restricted: agentbox calls AWS, Redis and the
+# issuers' JWKS endpoints.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "agentbox.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "agentbox.selector" (dict "root" . "component" "backend") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - {port: 8080, protocol: TCP}
+        - {port: 8081, protocol: TCP}
+        - {port: 9090, protocol: TCP}
+    {{- if $a.internal.enabled }}
+    {{- if or .Values.viewer.enabled $a.internal.allowedFrom }}
+    - ports:
+        - {port: {{ $a.internal.port }}, protocol: TCP}
+      from:
+        {{- if .Values.viewer.enabled }}
+        - podSelector:
+            matchLabels:
+              {{- include "agentbox.selector" (dict "root" . "component" "viewer-backend") | nindent 14 }}
+        {{- end }}
+        {{- with $a.internal.allowedFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    {{- end }}
+    {{- end }}
+{{- end }}

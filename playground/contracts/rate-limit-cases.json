@@ -1,0 +1,1423 @@
+{
+  "description": [
+    "Wire contract for rate limiting (configuration key apis.rateLimit). Specification:",
+    "contracts/rate-limiting.md; the bucket arithmetic itself is pinned separately by",
+    "contracts/ratelimit/gcra_cases.json.",
+    "",
+    "The step format is the one documented in the header of rest-cases.json. Every scenario",
+    "starts a new server with the given configuration and in-memory buckets (no",
+    "dependencies.redis). Rates are per hour so that no token refills while a scenario runs; only",
+    "'bucket_refills' waits (about one second).",
+    "",
+    "The harness MUST connect to the server over the loopback interface (127.0.0.1 or ::1): the",
+    "scenarios about X-Forwarded-For name those addresses as the trusted proxy, and every",
+    "scenario assumes that all requests of the harness share one client address.",
+    "",
+    "In guest mode (auth absent or false) no request has a subject, so a rule keyed by subject",
+    "falls back to the client IP and the ErrorInfo says key 'ip'.",
+    "",
+    "invalid_configs lists apis.rateLimit values the server must refuse to start with (a non-zero",
+    "exit before it serves anything). A harness that cannot start a process may check them",
+    "against the function that parses the configuration."
+  ],
+  "scenarios": [
+    {
+      "name": "default_limit_on_every_protocol",
+      "config": {
+        "apis.rateLimit": {
+          "default": {
+            "rate": "3/h",
+            "burst": 3
+          }
+        }
+      },
+      "steps": [
+        {
+          "http": "GET /v1/notes",
+          "repeat": 3,
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "expect": {
+            "status": 429,
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "retry_after": {
+              "min": 1190,
+              "max": 1200
+            },
+            "json": {
+              "error": "resource_exhausted",
+              "error_code": 8,
+              "error_description": "rate limit exceeded"
+            },
+            "error": {
+              "shape": "rest",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "http": "POST /note.v1.NoteService/ListNotes",
+          "body": {},
+          "expect": {
+            "status": 429,
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "retry_after": {
+              "min": 1190,
+              "max": 1200
+            },
+            "error": {
+              "shape": "connect",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "http": "POST /note.v1.NoteService/WatchNotes",
+          "headers": {
+            "Content-Type": "application/connect+json"
+          },
+          "raw_body": "\u0000\u0000\u0000\u0000\u0002{}",
+          "expect": {
+            "status": 200,
+            "headers": {
+              "Content-Type": "application/connect+json"
+            },
+            "retry_after": {
+              "min": 1190,
+              "max": 1200
+            }
+          }
+        },
+        {
+          "grpc": "/note.v1.NoteService/ListNotes",
+          "expect": {
+            "error": {
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            },
+            "retry_after": {
+              "min": 1190,
+              "max": 1200
+            }
+          }
+        },
+        {
+          "http": "GET /v1/notes:watch",
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "rest",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "http": "GET /healthz",
+          "repeat": 5,
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "GET /readyz",
+          "repeat": 5,
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "grpc": "/grpc.health.v1.Health/Check",
+          "repeat": 5,
+          "expect": {
+            "code": "ok"
+          }
+        },
+        {
+          "http": "OPTIONS /v1/notes",
+          "headers": {
+            "Origin": "https://app.example.com",
+            "Access-Control-Request-Method": "GET"
+          },
+          "repeat": 3,
+          "expect": {
+            "status": 200
+          }
+        }
+      ]
+    },
+    {
+      "name": "buckets_belong_to_the_subject",
+      "auth": true,
+      "config": {
+        "apis.rateLimit": {
+          "default": {
+            "rate": "2/h",
+            "burst": 2
+          }
+        }
+      },
+      "steps": [
+        {
+          "http": "GET /v1/notes",
+          "as": "alice",
+          "repeat": 2,
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "as": "alice",
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "rest",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "subject"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            },
+            "retry_after": {
+              "min": 1790,
+              "max": 1800
+            }
+          }
+        },
+        {
+          "http": "POST /note.v1.NoteService/ListNotes",
+          "body": {},
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "connect",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "subject"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          },
+          "as": "alice"
+        },
+        {
+          "grpc": "/note.v1.NoteService/ListNotes",
+          "as": "alice",
+          "expect": {
+            "error": {
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "subject"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "as": "bob",
+          "repeat": 2,
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "grpc": "/note.v1.NoteService/ListNotes",
+          "as": "bob",
+          "expect": {
+            "error": {
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "subject"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "repeat": 4,
+          "expect": {
+            "status": 401
+          }
+        },
+        {
+          "grpc": "/note.v1.NoteService/ListNotes",
+          "repeat": 4,
+          "expect": {
+            "code": "unauthenticated"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ip_rule_runs_before_authentication",
+      "auth": true,
+      "config": {
+        "apis.rateLimit": {
+          "rules": [
+            {
+              "match": "/auth.v1.AuthService/*",
+              "rate": "2/h",
+              "burst": 2,
+              "key": "ip"
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "http": "POST /auth.v1.AuthService/GetUserInfo",
+          "body": {},
+          "headers": {
+            "Authorization": "Bearer not-a-token"
+          },
+          "repeat": 2,
+          "expect": {
+            "status": 401
+          }
+        },
+        {
+          "http": "POST /auth.v1.AuthService/GetUserInfo",
+          "body": {},
+          "headers": {
+            "Authorization": "Bearer not-a-token"
+          },
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "connect",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "/auth.v1.AuthService/*",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            },
+            "retry_after": {
+              "min": 1790,
+              "max": 1800
+            }
+          }
+        },
+        {
+          "http": "POST /auth.v1.AuthService/GetUserInfo",
+          "body": {},
+          "as": "alice",
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "connect",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "/auth.v1.AuthService/*",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "grpc": "/auth.v1.AuthService/GetUserInfo",
+          "expect": {
+            "error": {
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "/auth.v1.AuthService/*",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "as": "alice",
+          "repeat": 5,
+          "expect": {
+            "status": 200
+          }
+        }
+      ]
+    },
+    {
+      "name": "most_specific_rule_wins",
+      "config": {
+        "apis.rateLimit": {
+          "default": {
+            "rate": "1/h",
+            "burst": 1
+          },
+          "rules": [
+            {
+              "match": "/note.v1.NoteService/*",
+              "rate": "2/h",
+              "burst": 2
+            },
+            {
+              "match": "/note.v1.NoteService/GetNote",
+              "rate": "4/h",
+              "burst": 4
+            },
+            {
+              "match": "/note.v1.NoteService/CreateNote",
+              "unlimited": true
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "http": "POST /v1/notes",
+          "body": {
+            "title": "t"
+          },
+          "repeat": 6,
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "GET /v1/notes/does-not-exist",
+          "repeat": 2,
+          "expect": {
+            "status": 404
+          }
+        },
+        {
+          "http": "POST /note.v1.NoteService/GetNote",
+          "body": {
+            "id": "does-not-exist"
+          },
+          "repeat": 2,
+          "expect": {
+            "status": 404
+          }
+        },
+        {
+          "http": "GET /v1/notes/does-not-exist",
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "rest",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "/note.v1.NoteService/GetNote",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "http": "POST /note.v1.NoteService/GetNote",
+          "body": {
+            "id": "does-not-exist"
+          },
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "connect",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "/note.v1.NoteService/GetNote",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "DELETE /v1/notes/does-not-exist",
+          "expect": {
+            "status": 404
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "rest",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "/note.v1.NoteService/*",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "http": "PATCH /v1/notes/does-not-exist",
+          "body": {
+            "title": "x"
+          },
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "rest",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "/note.v1.NoteService/*",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "http": "POST /auth.v1.AuthService/GetUserInfo",
+          "body": {},
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "POST /auth.v1.AuthService/GetUserInfo",
+          "body": {},
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "connect",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "http": "POST /v1/notes",
+          "body": {
+            "title": "still unlimited"
+          },
+          "expect": {
+            "status": 200
+          }
+        }
+      ]
+    },
+    {
+      "name": "per_method_buckets",
+      "config": {
+        "apis.rateLimit": {
+          "rules": [
+            {
+              "match": "/note.v1.NoteService/*",
+              "rate": "1/h",
+              "burst": 1,
+              "perMethod": true
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "http": "GET /v1/notes",
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "rest",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "/note.v1.NoteService/*",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "http": "GET /v1/notes/does-not-exist",
+          "expect": {
+            "status": 404
+          }
+        },
+        {
+          "http": "GET /v1/notes/does-not-exist",
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "rest",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "/note.v1.NoteService/*",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "http": "POST /auth.v1.AuthService/GetUserInfo",
+          "body": {},
+          "repeat": 3,
+          "expect": {
+            "status": 200
+          }
+        }
+      ]
+    },
+    {
+      "name": "burst_defaults_to_the_count_of_the_rate",
+      "config": {
+        "apis.rateLimit": {
+          "default": {
+            "rate": "2/h"
+          }
+        }
+      },
+      "steps": [
+        {
+          "http": "GET /v1/notes",
+          "repeat": 2,
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "rest",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            },
+            "retry_after": {
+              "min": 1790,
+              "max": 1800
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "period_words_and_key_in_any_case",
+      "config": {
+        "apis.rateLimit": {
+          "default": {
+            "rate": "2/hour",
+            "key": "IP"
+          }
+        }
+      },
+      "steps": [
+        {
+          "http": "GET /v1/notes",
+          "repeat": 2,
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "rest",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            },
+            "retry_after": {
+              "min": 1790,
+              "max": 1800
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "forwarded_header_is_not_trusted_by_default",
+      "config": {
+        "apis.rateLimit": {
+          "default": {
+            "rate": "1/h",
+            "burst": 1
+          }
+        }
+      },
+      "steps": [
+        {
+          "http": "GET /v1/notes",
+          "headers": {
+            "X-Forwarded-For": "198.51.100.1"
+          },
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "headers": {
+            "X-Forwarded-For": "198.51.100.2"
+          },
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "rest",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "grpc": "/note.v1.NoteService/ListNotes",
+          "metadata": {
+            "x-forwarded-for": "198.51.100.3"
+          },
+          "expect": {
+            "error": {
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "forwarded_header_from_a_trusted_proxy",
+      "config": {
+        "apis.rateLimit": {
+          "default": {
+            "rate": "1/h",
+            "burst": 1
+          },
+          "trustedProxies": [
+            "127.0.0.1",
+            "::1"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "http": "GET /v1/notes",
+          "headers": {
+            "X-Forwarded-For": "198.51.100.1"
+          },
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "headers": {
+            "X-Forwarded-For": "198.51.100.1"
+          },
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "rest",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "headers": {
+            "X-Forwarded-For": "198.51.100.2"
+          },
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "headers": {
+            "X-Forwarded-For": "203.0.113.77, 198.51.100.1"
+          },
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "rest",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "headers": {
+            "X-Forwarded-For": "198.51.100.3, 127.0.0.1"
+          },
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "headers": {
+            "X-Forwarded-For": "198.51.100.3"
+          },
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "rest",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "grpc": "/note.v1.NoteService/ListNotes",
+          "metadata": {
+            "x-forwarded-for": "198.51.100.2"
+          },
+          "expect": {
+            "error": {
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "grpc": "/note.v1.NoteService/ListNotes",
+          "metadata": {
+            "x-forwarded-for": "198.51.100.4"
+          },
+          "expect": {
+            "code": "ok"
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "headers": {
+            "X-Forwarded-For": "2001:db8:1:2::1"
+          },
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "headers": {
+            "X-Forwarded-For": "2001:db8:1:2:ffff::9"
+          },
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "rest",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "headers": {
+            "X-Forwarded-For": "2001:db8:1:3::1"
+          },
+          "expect": {
+            "status": 200
+          }
+        }
+      ]
+    },
+    {
+      "name": "ipv6_prefix_is_configurable",
+      "config": {
+        "apis.rateLimit": {
+          "default": {
+            "rate": "1/h",
+            "burst": 1
+          },
+          "trustedProxies": [
+            "127.0.0.1",
+            "::1"
+          ],
+          "ipv6Prefix": 128
+        }
+      },
+      "steps": [
+        {
+          "http": "GET /v1/notes",
+          "headers": {
+            "X-Forwarded-For": "2001:db8:1:2::1"
+          },
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "headers": {
+            "X-Forwarded-For": "2001:db8:1:2::2"
+          },
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "headers": {
+            "X-Forwarded-For": "2001:db8:1:2::1"
+          },
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "rest",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "bucket_refills",
+      "config": {
+        "apis.rateLimit": {
+          "default": {
+            "rate": "1/s",
+            "burst": 1
+          }
+        }
+      },
+      "steps": [
+        {
+          "http": "GET /v1/notes",
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "http": "GET /v1/notes",
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "rest",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "default",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            },
+            "retry_after": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
+          "sleep_ms": 1100
+        },
+        {
+          "http": "GET /v1/notes",
+          "expect": {
+            "status": 200
+          }
+        }
+      ]
+    },
+    {
+      "name": "disabled",
+      "config": {
+        "apis.rateLimit": {
+          "disabled": true,
+          "default": {
+            "rate": "1/h",
+            "burst": 1
+          }
+        }
+      },
+      "steps": [
+        {
+          "http": "GET /v1/notes",
+          "repeat": 3,
+          "expect": {
+            "status": 200
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_stream_counts_once_when_it_is_opened",
+      "config": {
+        "apis.rateLimit": {
+          "rules": [
+            {
+              "match": "/note.v1.NoteService/WatchNotes",
+              "rate": "1/h",
+              "burst": 1
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "stream": "open",
+          "name": "w",
+          "http": "GET /v1/notes:watch"
+        },
+        {
+          "stream": "expect",
+          "name": "w",
+          "lines": [
+            {
+              "result": {
+                "type": "EVENT_TYPE_SYNCED"
+              }
+            }
+          ]
+        },
+        {
+          "http": "POST /v1/notes",
+          "body": {
+            "title": "a"
+          },
+          "repeat": 3,
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "stream": "expect",
+          "name": "w",
+          "lines": [
+            {
+              "result": {
+                "type": "EVENT_TYPE_CREATED"
+              }
+            },
+            {
+              "result": {
+                "type": "EVENT_TYPE_CREATED"
+              }
+            },
+            {
+              "result": {
+                "type": "EVENT_TYPE_CREATED"
+              }
+            }
+          ]
+        },
+        {
+          "http": "GET /v1/notes:watch",
+          "expect": {
+            "status": 429,
+            "error": {
+              "shape": "rest",
+              "code": "resource_exhausted",
+              "message": "rate limit exceeded",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "ratelimit",
+              "metadata": {
+                "rule": "/note.v1.NoteService/WatchNotes",
+                "key": "ip"
+              },
+              "detail_types": [
+                "google.rpc.RetryInfo",
+                "google.rpc.ErrorInfo"
+              ]
+            }
+          }
+        },
+        {
+          "stream": "close",
+          "name": "w"
+        }
+      ]
+    }
+  ],
+  "invalid_configs": [
+    {
+      "why": "trustedProxies is checked even when the limiter is disabled: the client IP is used by the request log too",
+      "config": {
+        "disabled": true,
+        "trustedProxies": [
+          "gateway.internal"
+        ]
+      }
+    },
+    {
+      "why": "rate is not <count>/<period>",
+      "config": {
+        "default": {
+          "rate": "ten per second"
+        }
+      }
+    },
+    {
+      "why": "rate has no period",
+      "config": {
+        "default": {
+          "rate": "10"
+        }
+      }
+    },
+    {
+      "why": "period words are lower case",
+      "config": {
+        "default": {
+          "rate": "10/Sec"
+        }
+      }
+    },
+    {
+      "why": "rate count is zero",
+      "config": {
+        "default": {
+          "rate": "0/s"
+        }
+      }
+    },
+    {
+      "why": "unknown key",
+      "config": {
+        "default": {
+          "rate": "10/s",
+          "key": "user"
+        }
+      }
+    },
+    {
+      "why": "a rule without match",
+      "config": {
+        "rules": [
+          {
+            "rate": "10/s"
+          }
+        ]
+      }
+    },
+    {
+      "why": "a rule without rate that is not unlimited",
+      "config": {
+        "rules": [
+          {
+            "match": "/note.v1.NoteService/*"
+          }
+        ]
+      }
+    },
+    {
+      "why": "negative burst",
+      "config": {
+        "default": {
+          "rate": "10/s",
+          "burst": -1
+        }
+      }
+    },
+    {
+      "why": "more than one request per microsecond",
+      "config": {
+        "default": {
+          "rate": "2000000/s"
+        }
+      }
+    },
+    {
+      "why": "a bucket that takes more than ten years to refill",
+      "config": {
+        "default": {
+          "rate": "1/d",
+          "burst": 4000
+        }
+      }
+    },
+    {
+      "why": "trusted proxy that is not an address, a CIDR, 'private' or 'none'",
+      "config": {
+        "default": {
+          "rate": "10/s"
+        },
+        "trustedProxies": [
+          "gateway.local"
+        ]
+      }
+    },
+    {
+      "why": "'none' combined with other trusted proxies",
+      "config": {
+        "default": {
+          "rate": "10/s"
+        },
+        "trustedProxies": [
+          "none",
+          "10.0.0.0/8"
+        ]
+      }
+    },
+    {
+      "why": "ipv6Prefix below 16 or above 128",
+      "config": {
+        "default": {
+          "rate": "10/s"
+        },
+        "ipv6Prefix": 8
+      }
+    },
+    {
+      "why": "default with a match",
+      "config": {
+        "default": {
+          "match": "/note.v1.NoteService/*",
+          "rate": "10/s"
+        }
+      }
+    }
+  ]
+}

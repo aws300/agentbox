@@ -1,0 +1,14 @@
+version: v2
+modules:
+  - path: .
+deps:
+  - buf.build/bufbuild/protovalidate
+  # google/api/annotations.proto: the google.api.http bindings the backend serves REST from.
+  - buf.build/googleapis/googleapis
+lint:
+  use:
+    - STANDARD
+    - PROTOVALIDATE
+breaking:
+  use:
+    - FILE
