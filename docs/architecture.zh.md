@@ -401,6 +401,7 @@ IAM 侧的信任策略大致如下：
 - **已知风险**：AWS 的示例注明原版 envd 目前在 V2 上启动不了命令。跑不通时有两条退路：自己实现同一份接口定义的子集；或者命令改走 `InvokeAgentRuntimeCommand`，它不需要守护进程，但没有进程句柄和标准输入。
 - **会话端点**（已核实）：创建 Runtime 时用 `allowedPorts` 声明端口，每个会话得到一个地址，其他端口写成 `https://<端口>--<会话端点ID>.<服务域名>`。支持流式、gRPC 和 WebSocket。每个请求都要 SigV4 或 JWT 认证，只有公网入口。
 - **箱内端口对外的地址**由 agentbox 代理给出，放在独立于主域名的沙箱域名下，因为端口返回的是不可信的网页内容。默认必须带令牌访问。主机名有两种形式：`<端口>-<箱子ID>.<沙箱域名>`（配置项 `server.sandbox_domain`，推荐，沙箱域名应是独立的注册域），或 `<端口>-<箱子ID><后缀>`（配置项 `server.sandbox_suffix`，例如 `-abx.example.com`）。后缀形式只占一级标签，可以复用上级域名已有的通配证书，代价是箱内内容与上级域名下的其他站点同站，会收到 `Domain=<上级域名>` 的 cookie。E2B 兼容层只能用第一种形式。
+- **端口被别的页面嵌入**默认不允许：别的来源发起的 iframe 导航和其他跨来源请求一样被拒绝。配置项 `server.sandbox_frame_ancestors` 列出可以嵌入端口的来源（只写来源，如 `https://console.example.com`，不能有路径和通配符），用于把箱子里的桌面或预览嵌进自己页面的应用。请求本身证明不了是谁在嵌它，所以规则交给浏览器执行：配置后放行 iframe 导航，并在端口的每个响应上加 `Content-Security-Policy: frame-ancestors <这些来源>`，其他页面嵌入时浏览器拒绝渲染。这一条和应用自己的策略并列，多条策略取交集，应用只能收紧不能放宽；应用的 `X-Frame-Options` 被去掉。别的来源发起的 fetch、图片、表单和 WebSocket 仍然拒绝。会话 cookie 是 `SameSite=Lax`，嵌入页必须和沙箱主机同站（后缀形式、同一上级域名），iframe 里才有会话。
 - **箱子里默认没有任何令牌。** 需要让箱内程序知道调用者是谁的环境，要显式开启。开启后 agentbox 通过 Runtime 的自定义请求头，把一个受众为该 Runtime 的转签令牌传给守护进程。
 - **交互终端**经 agentbox 的 WebSocket 代理暴露，做法与 CDP 相同（§6.2）。终端走 envd 时，不受 AWS 终端接口“每个 Runtime 10 个”的限制。
 

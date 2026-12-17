@@ -194,6 +194,9 @@ tolerations:
 {{- if $a.sandbox.suffix -}}
 {{- $_ := set $server "sandbox_suffix" $a.sandbox.suffix -}}
 {{- end -}}
+{{- if $a.sandbox.frameAncestors -}}
+{{- $_ := set $server "sandbox_frame_ancestors" $a.sandbox.frameAncestors -}}
+{{- end -}}
 {{- if .Values.viewer.enabled -}}
 {{- $_ := set $server "view_page_url" (printf "https://%s" .Values.viewer.host) -}}
 {{- end -}}

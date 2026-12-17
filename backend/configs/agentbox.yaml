@@ -9,6 +9,9 @@ server:
   public_url: http://localhost:8080
   # Separate domain for ports inside boxes, e.g. sandbox.example.net. Empty: off.
   sandbox_domain: ""
+  # Origins whose pages may show a box port in a frame, e.g. ["https://console.example.com"].
+  # Empty: a port cannot be framed by another origin.
+  sandbox_frame_ancestors: []
   # Base address of the view page (viewer/). Empty: Live View off.
   view_page_url: ""
   mcp:

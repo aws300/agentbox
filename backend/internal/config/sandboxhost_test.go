@@ -218,3 +218,41 @@ func TestE2BNeedsTheSandboxDomain(t *testing.T) {
 		t.Fatalf("e2b with a sandbox domain: %v", err)
 	}
 }
+
+func TestSandboxFrameAncestorsValidation(t *testing.T) {
+	t.Parallel()
+
+	parse := func(server string) (*config.Config, error) {
+		return config.Parse([]byte("server: {public_url: https://agentbox.example.com, " + server + "}\n"))
+	}
+
+	for _, ok := range []string{
+		`sandbox_suffix: "-abx.example.com", sandbox_frame_ancestors: ["https://console.example.com"]`,
+		`sandbox_domain: sandbox.example.net, sandbox_frame_ancestors: ["https://a.example.com", "https://b.example.com:8443"]`,
+		`sandbox_domain: sandbox.example.net, sandbox_frame_ancestors: ["http://localhost:5173"]`,
+		`sandbox_domain: sandbox.example.net, sandbox_frame_ancestors: []`,
+	} {
+		if _, err := parse(ok); err != nil && strings.Contains(err.Error(), "sandbox_frame_ancestors") {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+
+	for bad, want := range map[string]string{
+		`sandbox_frame_ancestors: ["https://console.example.com"]`:                                          "needs sandbox_domain or sandbox_suffix",
+		`sandbox_domain: sandbox.example.net, sandbox_frame_ancestors: ["console.example.com"]`:             "must be an origin",
+		`sandbox_domain: sandbox.example.net, sandbox_frame_ancestors: ["https://console.example.com/"]`:    "must be an origin",
+		`sandbox_domain: sandbox.example.net, sandbox_frame_ancestors: ["https://console.example.com/x"]`:   "must be an origin",
+		`sandbox_domain: sandbox.example.net, sandbox_frame_ancestors: ["https://*.example.com"]`:           "must be an origin",
+		`sandbox_domain: sandbox.example.net, sandbox_frame_ancestors: ["https://a.example.com; x"]`:        "must be an origin",
+		`sandbox_domain: sandbox.example.net, sandbox_frame_ancestors: ["https://a.example.com https://b"]`: "must be an origin",
+		`sandbox_domain: sandbox.example.net, sandbox_frame_ancestors: ["https://Console.example.com"]`:     "must be an origin",
+		`sandbox_domain: sandbox.example.net, sandbox_frame_ancestors: ["https://u@console.example.com"]`:   "must be an origin",
+		`sandbox_domain: sandbox.example.net, sandbox_frame_ancestors: ["'self'"]`:                          "must be an origin",
+		`sandbox_domain: sandbox.example.net, sandbox_frame_ancestors: ["http://console.example.com"]`:      "must be https",
+	} {
+		_, err := parse(bad)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", bad, err, want)
+		}
+	}
+}

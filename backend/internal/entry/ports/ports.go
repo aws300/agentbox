@@ -52,6 +52,29 @@
 //
 // What reaches the box never includes the caller's Authorization header,
 // the session cookie or the ticket.
+//
+// # Being embedded
+//
+// By default a port cannot be shown in a frame of another origin: the
+// navigation of a frame is refused like any other request another origin
+// starts. WithFrameAncestors names the origins that may embed a port (an
+// application that shows a box's desktop or preview inside its own page).
+// A request cannot prove which page frames it, so the rule is enforced by
+// the browser: with the option set, the navigation of a frame is let
+// through like a followed link, and every response carries
+// "Content-Security-Policy: frame-ancestors" with exactly those origins, so
+// a browser refuses to render the port inside any other page. The header is
+// added next to whatever policy the application sends, and policies combine
+// by intersection: an application can narrow the rule, never widen it. An
+// X-Frame-Options header of the application is dropped, since frame-ancestors
+// replaces it. Requests from inside the frame to its own origin are
+// same-origin and were never restricted; requests another origin makes
+// (fetch, images, forms, WebSockets) stay refused.
+//
+// The session cookie is SameSite=Lax, so it is sent inside a frame only
+// when the embedding page is on the same site as the sandbox hosts (a
+// sandbox suffix under the same registrable domain). An embedder on another
+// site gets the first response of the ticket and then no session.
 package ports
 
 import (
@@ -120,6 +143,18 @@ func WithSessionTTL(d time.Duration) Option {
 	}
 }
 
+// WithFrameAncestors names the origins whose pages may show a port in a
+// frame (scheme://host[:port], as config.Server validates them). Empty, the
+// default, keeps ports unframeable by other origins. See "Being embedded".
+func WithFrameAncestors(origins []string) Option {
+	return func(h *handler) {
+		h.frameAncestors = ""
+		if len(origins) > 0 {
+			h.frameAncestors = "frame-ancestors " + strings.Join(origins, " ")
+		}
+	}
+}
+
 // WithLogger sets the logger. Nothing logged contains a URL, a ticket or a
 // cookie.
 func WithLogger(l *slog.Logger) Option {
@@ -136,8 +171,11 @@ type handler struct {
 	hosts      config.HostPattern
 	sessions   SessionStore
 	sessionTTL time.Duration
-	log        *slog.Logger
-	now        func() time.Time
+	// frameAncestors is the Content-Security-Policy directive that lists
+	// the origins allowed to embed a port, or "" when none is.
+	frameAncestors string
+	log            *slog.Logger
+	now            func() time.Time
 }
 
 // NewHandler returns the handler of the sandbox domain, for hosts of the
@@ -219,7 +257,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// A reload of the address the ticket came in on: the ticket
 			// is spent, the session it started may still be there.
 			sp, serr := h.session(ctx, r, boxID, port)
-			if serr != nil || !sameOrigin(r) {
+			if serr != nil || !h.sameOrigin(r) {
 				deny(w, err)
 
 				return
@@ -252,6 +290,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 				w.Header().Set("Cache-Control", "no-store")
 				w.Header().Set("Referrer-Policy", "no-referrer")
+				h.frame(w.Header())
 				http.Redirect(w, r, target.RequestURI(), http.StatusSeeOther)
 
 				return
@@ -265,7 +304,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		if !sameOrigin(r) {
+		if !h.sameOrigin(r) {
 			deny(w, core.Forbidden())
 
 			return
@@ -299,6 +338,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		FlushInterval: -1, // streams and server-sent events pass as they come
 		ModifyResponse: func(resp *http.Response) error {
 			isolate(resp.Header)
+			h.frame(resp.Header)
 
 			return nil
 		},
@@ -389,17 +429,29 @@ func (h *handler) session(ctx context.Context, r *http.Request, boxID string, po
 // sameOrigin decides whether a cookie-authenticated request may proceed. A
 // page of another box (the same site, another origin) or of another site
 // must not be able to act on this one with the user's session.
-func sameOrigin(r *http.Request) bool {
+func (h *handler) sameOrigin(r *http.Request) bool {
 	safe := r.Method == http.MethodGet || r.Method == http.MethodHead
 
 	switch r.Header.Get("Sec-Fetch-Site") {
 	case "same-origin", "none":
 		return true
 	case "same-site", "cross-site":
-		// Following a link or typing the address is fine; being framed,
-		// fetched or posted to by another origin is not.
-		return safe && r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document" &&
-			!isUpgrade(r)
+		// Following a link or typing the address is fine; being fetched or
+		// posted to by another origin is not. Being framed is fine only
+		// where the operator named who may embed a port: the response then
+		// tells the browser which pages those are (frame).
+		if !safe || r.Header.Get("Sec-Fetch-Mode") != "navigate" || isUpgrade(r) {
+			return false
+		}
+
+		switch r.Header.Get("Sec-Fetch-Dest") {
+		case "document":
+			return true
+		case "iframe":
+			return h.frameAncestors != ""
+		}
+
+		return false
 	}
 
 	// A client without fetch metadata: fall back to Origin, which browsers
@@ -412,6 +464,18 @@ func sameOrigin(r *http.Request) bool {
 	u, err := url.Parse(origin)
 
 	return err == nil && strings.EqualFold(u.Host, r.Host)
+}
+
+// frame states, on a response, which origins may embed it. It does nothing
+// unless WithFrameAncestors named some. The policy is added, not set: with
+// the application's own policies a browser enforces all of them.
+func (h *handler) frame(header http.Header) {
+	if h.frameAncestors == "" {
+		return
+	}
+
+	header.Del("X-Frame-Options")
+	header.Add("Content-Security-Policy", h.frameAncestors)
 }
 
 func isUpgrade(r *http.Request) bool {

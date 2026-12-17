@@ -69,6 +69,11 @@ func newUpstream(t *testing.T) *upstream {
 		w.Header().Add("Set-Cookie", ports.CookieName+"=forged; Path=/; Secure")
 		w.Header().Set("Content-Type", "text/html")
 		w.Header().Set("Referrer-Policy", "unsafe-url")
+
+		if r.URL.Path == "/framing" {
+			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'")
+		}
 		_, _ = w.Write([]byte("app " + r.Method + " " + r.URL.RequestURI() + " " + string(body)))
 	}))
 	t.Cleanup(u.server.Close)
@@ -667,6 +672,108 @@ func TestPortsSessionRefusesOtherOrigins(t *testing.T) {
 	}, "")
 	if r.status != http.StatusOK {
 		t.Fatalf("bearer with a foreign origin: %d", r.status)
+	}
+}
+
+// TestPortsFrameAncestors covers the option that lets named origins embed a
+// port: the navigation of a frame passes, the response names who may frame
+// it, and everything else another origin starts stays refused.
+func TestPortsFrameAncestors(t *testing.T) {
+	t.Parallel()
+
+	const console = "https://console.example.com"
+
+	frame := func(site string) http.Header {
+		return http.Header{"Sec-Fetch-Site": {site}, "Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Dest": {"iframe"}}
+	}
+
+	// Off, the default: no policy header, and a frame is refused.
+	off := newFixture(t, true)
+	off.tickets.put("tk", ticket{boxID: boxID, port: 8081, p: bob()})
+
+	first := off.do(t, http.MethodGet, appHost, "/?ticket=tk", frame("same-site"), "")
+	if first.status != http.StatusSeeOther || first.header.Get("Content-Security-Policy") != "" {
+		t.Fatalf("off, ticket: %d %v", first.status, first.header)
+	}
+
+	cookie := http.Header{"Cookie": {ports.CookieName + "=" + first.cookie().Value}}
+	if r := off.do(t, http.MethodGet, appHost, "/", cookie, ""); r.status != http.StatusOK ||
+		r.header.Get("Content-Security-Policy") != "" {
+		t.Fatalf("off, own request: %d %v", r.status, r.header)
+	}
+
+	h := frame("same-site")
+	h.Set("Cookie", cookie.Get("Cookie"))
+
+	if r := off.do(t, http.MethodGet, appHost, "/", h, ""); r.status != http.StatusForbidden {
+		t.Fatalf("off, framed: %d", r.status)
+	}
+
+	// On.
+	f := newFixture(t, true, ports.WithFrameAncestors([]string{console, "https://other.example.com"}))
+	f.tickets.put("tk", ticket{boxID: boxID, port: 8081, p: bob()})
+
+	const policy = "frame-ancestors " + console + " https://other.example.com"
+
+	first = f.do(t, http.MethodGet, appHost, "/?ticket=tk", frame("same-site"), "")
+	if first.status != http.StatusSeeOther || first.header.Get("Content-Security-Policy") != policy {
+		t.Fatalf("ticket in a frame: %d %v", first.status, first.header)
+	}
+
+	c := first.cookie()
+	if c == nil {
+		t.Fatal("no session")
+	}
+
+	with := func(h http.Header) http.Header {
+		h.Set("Cookie", ports.CookieName+"="+c.Value)
+
+		return h
+	}
+
+	for name, tc := range map[string]struct {
+		method string
+		header http.Header
+		want   int
+	}{
+		"frame, same site":         {http.MethodGet, frame("same-site"), http.StatusOK},
+		"frame, cross site":        {http.MethodGet, frame("cross-site"), http.StatusOK},
+		"inside the frame":         {http.MethodPost, http.Header{"Sec-Fetch-Site": {"same-origin"}}, http.StatusOK},
+		"form post into the frame": {http.MethodPost, frame("same-site"), http.StatusForbidden},
+		"fetch from the embedder":  {http.MethodGet, http.Header{"Sec-Fetch-Site": {"same-site"}, "Sec-Fetch-Mode": {"cors"}, "Sec-Fetch-Dest": {"empty"}}, http.StatusForbidden},
+		"image from the embedder":  {http.MethodGet, http.Header{"Sec-Fetch-Site": {"same-site"}, "Sec-Fetch-Mode": {"no-cors"}, "Sec-Fetch-Dest": {"image"}}, http.StatusForbidden},
+		"embed, not a frame":       {http.MethodGet, http.Header{"Sec-Fetch-Site": {"same-site"}, "Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Dest": {"embed"}}, http.StatusForbidden},
+		"websocket from embedder":  {http.MethodGet, http.Header{"Sec-Fetch-Site": {"same-site"}, "Sec-Fetch-Mode": {"websocket"}, "Upgrade": {"websocket"}, "Connection": {"Upgrade"}}, http.StatusForbidden},
+		"frame with an upgrade":    {http.MethodGet, http.Header{"Sec-Fetch-Site": {"same-site"}, "Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Dest": {"iframe"}, "Upgrade": {"websocket"}, "Connection": {"Upgrade"}}, http.StatusForbidden},
+	} {
+		before := f.app.count()
+
+		r := f.do(t, tc.method, appHost, "/act", with(tc.header), "")
+		if r.status != tc.want {
+			t.Errorf("%s: status %d, want %d", name, r.status, tc.want)
+		}
+
+		if tc.want == http.StatusForbidden && f.app.count() != before {
+			t.Errorf("%s: reached the box", name)
+		}
+
+		if tc.want == http.StatusOK && r.header.Get("Content-Security-Policy") != policy {
+			t.Errorf("%s: policy %q", name, r.header.Values("Content-Security-Policy"))
+		}
+	}
+
+	// The application's own policy stays, next to ours, and its
+	// X-Frame-Options goes: frame-ancestors is the rule now.
+	r := f.do(t, http.MethodGet, appHost, "/framing", with(frame("same-site")), "")
+	if got := r.header.Values("Content-Security-Policy"); r.status != http.StatusOK || len(got) != 2 ||
+		got[0] != "default-src 'self'" || got[1] != policy || r.header.Get("X-Frame-Options") != "" {
+		t.Fatalf("application policy: %d %q %q", r.status, got, r.header.Get("X-Frame-Options"))
+	}
+
+	// A token client gets the header too; it changes nothing for it.
+	r = f.do(t, http.MethodGet, appHost, "/", http.Header{"Authorization": {"Bearer bob"}}, "")
+	if r.status != http.StatusOK || r.header.Get("Content-Security-Policy") != policy {
+		t.Fatalf("bearer: %d %v", r.status, r.header)
 	}
 }
 

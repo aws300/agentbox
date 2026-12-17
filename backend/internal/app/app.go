@@ -388,7 +388,8 @@ func newSandbox(
 		return s
 	}
 
-	portHosts := ports.NewHostHandler(boxes, ticketRedeemer{store: store}, s.hosts, ports.WithSessions(store))
+	portHosts := ports.NewHostHandler(boxes, ticketRedeemer{store: store}, s.hosts,
+		ports.WithSessions(store), ports.WithFrameAncestors(ab.Server.SandboxFrameAncestors))
 	s.ports = optionalBearer(v, portHosts)
 
 	if ab.Server.SandboxDomain != "" {

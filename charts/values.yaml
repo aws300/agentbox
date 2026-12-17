@@ -78,6 +78,15 @@ agentbox:
     gateway: ""
     gatewayNamespace: ""
     sectionName: ""
+    # Origins whose pages may show a port of a box in a frame, e.g. ["https://console.example.com"]
+    # (server.sandbox_frame_ancestors): an application that embeds a box's desktop or preview in
+    # its own page. Origins only: https://host[:port], lower case, no path, no wildcard. Empty,
+    # the default: a port cannot be framed by another origin. With entries, port responses carry
+    # "Content-Security-Policy: frame-ancestors <these>", so browsers refuse every other page.
+    # The port's session cookie is SameSite=Lax: an embedding page must be on the same site as
+    # the sandbox hosts (the `suffix` form under a shared parent domain) for the frame to keep
+    # its session.
+    frameAncestors: []
 
   # IAM role for the ServiceAccount (IRSA): the pod role, which can only kms:Sign and
   # kms:GetPublicKey (deploy/cloudformation output PodRoleArn). Empty: no annotation.

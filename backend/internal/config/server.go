@@ -35,6 +35,16 @@ type Server struct {
 	// the recommended form. The E2B compatibility layer needs SandboxDomain:
 	// the E2B SDK builds <port>-<id>.<domain> itself.
 	SandboxSuffix string `yaml:"sandbox_suffix"`
+	// SandboxFrameAncestors lists the origins whose pages may show a port
+	// of a box in a frame, for example ["https://console.example.com"]: an
+	// application that embeds a box's desktop or preview. Each is an origin
+	// and nothing more (https://host[:port]; http only for localhost), with
+	// no wildcard. Empty, the default: a port cannot be framed by another
+	// origin. Responses of ports then carry "Content-Security-Policy:
+	// frame-ancestors" with exactly these origins. The session cookie of a
+	// port is SameSite=Lax, so an embedding page must be on the same site
+	// as the sandbox hosts for the session to work inside its frame.
+	SandboxFrameAncestors []string `yaml:"sandbox_frame_ancestors"`
 	// ViewPageURL is the base address of the view page (the viewer
 	// component). Live view links are <view_page_url>/view/<ref>. Empty
 	// turns Live View off.
@@ -156,11 +166,48 @@ func (s *Server) validate() error {
 	}
 
 	errs = append(errs, s.validateSandboxSuffix(pub))
+	errs = append(errs, s.validateSandboxFrameAncestors())
 
 	in := s.Internal
 	if in.Addr != "" && (in.CertFile == "" || in.KeyFile == "" || in.ClientCAFile == "") {
 		errs = append(errs, errors.New(
 			"server.internal: cert_file, key_file and client_ca_file are required when addr is set"))
+	}
+
+	return errors.Join(errs...)
+}
+
+// validateSandboxFrameAncestors accepts origins only: what is written here
+// goes into a response header of every port.
+func (s *Server) validateSandboxFrameAncestors() error {
+	if len(s.SandboxFrameAncestors) == 0 {
+		return nil
+	}
+
+	var errs []error
+
+	if !s.SandboxHosts().Enabled() {
+		errs = append(errs, errors.New(
+			"server.sandbox_frame_ancestors needs sandbox_domain or sandbox_suffix: there is no port to embed"))
+	}
+
+	for _, origin := range s.SandboxFrameAncestors {
+		u, err := url.Parse(origin)
+		if err != nil || u.Host == "" || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" ||
+			u.Fragment != "" || u.Opaque != "" || strings.ContainsAny(origin, "*;, \t\r\n'\"") ||
+			origin != strings.ToLower(origin) {
+			errs = append(errs, fmt.Errorf(
+				"server.sandbox_frame_ancestors: %q must be an origin like \"https://console.example.com\": lower case, no path, no wildcard",
+				origin))
+
+			continue
+		}
+
+		local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "[::1]" || u.Hostname() == "::1"
+		if u.Scheme != "https" && (u.Scheme != "http" || !local) {
+			errs = append(errs, fmt.Errorf(
+				"server.sandbox_frame_ancestors: %q must be https (http only for localhost)", origin))
+		}
 	}
 
 	return errors.Join(errs...)

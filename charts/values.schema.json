@@ -88,6 +88,14 @@
             },
             "sectionName": {
               "type": "string"
+            },
+            "frameAncestors": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^https?://[a-z0-9.-]+(:[0-9]+)?$"
+              },
+              "description": "Origins whose pages may embed a box port in a frame"
             }
           },
           "additionalProperties": false
