@@ -29,6 +29,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -42,6 +43,7 @@ import (
 
 	"github.com/aws300/agentbox/images/base/gen/filesystem/filesystemconnect"
 	"github.com/aws300/agentbox/images/base/gen/process/processconnect"
+	"github.com/aws300/agentbox/images/base/internal/initwire"
 )
 
 // IdentityHeader is the request header in which agentbox may hand the box a
@@ -54,7 +56,7 @@ const (
 )
 
 // Version is reported by /health and /invocations.
-const Version = "0.5.0"
+const Version = "0.7.0"
 
 // SessionHeader carries, on a request of the box protocol, the session the
 // caller believes it is talking to: the value it gave in the initialisation
@@ -71,6 +73,10 @@ const (
 	SessionHeader        = "X-Boxd-Session"
 	ErrorHeader          = "X-Boxd-Error"
 	ErrorSessionMismatch = "session-mismatch"
+	// ErrorFlushed is the value of ErrorHeader, with status 410, on every
+	// request of the box protocol once the box was told to write its
+	// workspace out (the action "workspace-flush"): the box has ended.
+	ErrorFlushed = "workspace-flushed"
 )
 
 // NoTerminalHeader, when a request of the box protocol carries it, forbids
@@ -108,6 +114,10 @@ type Config struct {
 	// first, so that the files a session reads are fast from its start (see
 	// handleWarmup). Empty: the hook does nothing.
 	Warmup string
+	// Init is the connection to boxd-init, process 1 of the image, which
+	// mounts a workspace for the box (workspace.go). Nil: boxd runs without
+	// it, and an initialisation that asks for a workspace is refused.
+	Init InitClient
 	// Logf logs a line. Default: discard.
 	Logf func(format string, args ...any)
 }
@@ -115,17 +125,24 @@ type Config struct {
 // Daemon is the state of boxd: the workspace root and the running processes.
 type Daemon struct {
 	rootPath string
-	root     *os.Root
-	extra    []extraRoot
-	shell    string
-	warmup   string
-	logf     func(format string, args ...any)
+	// root is the open workspace. It is replaced once, when a workspace is
+	// mounted over the directory (remount); read it with ws.
+	root   atomic.Pointer[os.Root]
+	init   InitClient
+	initMu sync.Mutex
+	extra  []extraRoot
+	shell  string
+	warmup string
+	logf   func(format string, args ...any)
 
 	busy       atomic.Int64
 	mu         sync.Mutex
 	procs      map[uint32]*proc
 	lastStatus string
 	lastChange time.Time
+	// ended is set when a flush of the workspace was accepted: the box
+	// takes no more work (flush.go).
+	ended atomic.Bool
 	// session is what the initialisation named; "" until then.
 	session string
 	// env are the environment variables of the box, set by POST /init.
@@ -171,9 +188,9 @@ func New(cfg Config) (*Daemon, error) {
 		cfg.Logf = func(string, ...any) {}
 	}
 
-	return &Daemon{
+	d := &Daemon{
 		rootPath:   abs,
-		root:       root,
+		init:       cfg.Init,
 		extra:      extra,
 		shell:      pickShell(cfg.Shell),
 		warmup:     cfg.Warmup,
@@ -181,8 +198,14 @@ func New(cfg Config) (*Daemon, error) {
 		procs:      map[uint32]*proc{},
 		lastStatus: statusHealthy,
 		lastChange: time.Now(),
-	}, nil
+	}
+	d.root.Store(root)
+
+	return d, nil
 }
+
+// ws is the open workspace root.
+func (d *Daemon) ws() *os.Root { return d.root.Load() }
 
 // Close ends the processes boxd started that still run and releases the
 // roots.
@@ -193,8 +216,8 @@ func (d *Daemon) Close() error {
 		_ = e.root.Close()
 	}
 
-	err := d.root.Close()
-	if err != nil {
+	err := d.ws().Close()
+	if err != nil && !d.ended.Load() {
 		return fmt.Errorf("close workspace root: %w", err)
 	}
 
@@ -253,6 +276,15 @@ func (d *Daemon) BoxHandler() http.Handler {
 // this daemon was initialised with (see SessionHeader).
 func (d *Daemon) sameSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if d.ended.Load() {
+			w.Header().Set(ErrorHeader, ErrorFlushed)
+			writeJSON(w, http.StatusGone, map[string]any{
+				"code": "failed_precondition", "message": "the box has ended: its workspace was written out",
+			})
+
+			return
+		}
+
 		if want := r.Header.Get(SessionHeader); want != "" {
 			d.mu.Lock()
 			have := d.session
@@ -298,8 +330,12 @@ func (d *Daemon) handlePing(w http.ResponseWriter, _ *http.Request) {
 
 // handleInvocations is the initialisation agentbox calls when it creates a
 // box, and again on every retry: it must stay repeatable. A body
-// {"action":"init","session":"<id>"} names the session (see SessionHeader);
-// anything else in the body is ignored.
+// {"action":"init","session":"<id>"} names the session (see SessionHeader).
+// With a "workspace" member it also asks for the mount of the box's
+// workspace, and with the action "workspace-refresh" it replaces the
+// credentials of that mount (workspace.go), and with "workspace-flush" it
+// ends the box and writes the mounted workspace out (flush.go). Anything else
+// in the body is ignored.
 func (d *Daemon) handleInvocations(w http.ResponseWriter, r *http.Request) {
 	err := os.MkdirAll(d.rootPath, 0o755)
 	if err != nil {
@@ -309,14 +345,46 @@ func (d *Daemon) handleInvocations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The body is optional and need not be JSON. It may hold credentials:
+	// it is overwritten before this returns.
+	body, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, maxInvocation))
+	defer initwire.Wipe(body)
+
 	var init struct {
-		Session string `json:"session"`
+		Action    string          `json:"action"`
+		Session   string          `json:"session"`
+		Workspace json.RawMessage `json:"workspace"`
+		// TimeoutSeconds bounds a flush.
+		TimeoutSeconds json.RawMessage `json:"timeoutSeconds"`
 	}
 
-	// The body is optional and need not be JSON.
-	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&init)
+	_ = json.Unmarshal(body, &init)
+	defer initwire.Wipe(init.Workspace)
 
-	if init.Session != "" {
+	if init.Action == actionFlush {
+		d.handleFlush(w, r, init.Session, init.Workspace, init.TimeoutSeconds)
+
+		return
+	}
+
+	state, werr := d.workspace(r.Context(), init.Action, init.Session, init.Workspace)
+	if werr != nil {
+		// Not initialised: the session is not recorded, so every request
+		// of the box protocol that names it is refused (sameSession).
+		//
+		// The status is 200 all the same. AgentCore passes on the body of a
+		// 200 only: any other status reaches the caller of
+		// InvokeAgentRuntime as "424 RuntimeClientError: Received error
+		// (<status>) from runtime", without the body and so without the
+		// code (measured 2026-12-18).
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status": "error", "daemon": "boxd", "version": Version, "code": werr.Code, "message": werr.Message,
+		})
+
+		return
+	}
+
+	if init.Session != "" && init.Action != actionRefresh {
 		d.mu.Lock()
 		other := d.session != "" && d.session != init.Session
 		d.session = init.Session
@@ -329,10 +397,11 @@ func (d *Daemon) handleInvocations(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status":  "ready",
-		"daemon":  "boxd",
-		"version": Version,
-		"workdir": d.rootPath,
+		"status":    "ready",
+		"daemon":    "boxd",
+		"version":   Version,
+		"workdir":   d.rootPath,
+		"workspace": state,
 	})
 }
 
@@ -356,6 +425,10 @@ const (
 // not fail the runtime: it is an optimisation.
 func (d *Daemon) handleWarmup(w http.ResponseWriter, r *http.Request) {
 	kind := r.Header.Get(warmupTypeHeader)
+
+	if kind == "disk" {
+		d.warmupMount()
+	}
 
 	if kind == "disk" && d.warmup != "" {
 		ctx, cancel := context.WithTimeout(r.Context(), warmupLimit)

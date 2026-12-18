@@ -20,10 +20,29 @@ type AWSSessions interface {
 	// Maintenance returns a config for the reaper role, which can only look
 	// up and stop sessions. ownerKey is recorded as the source identity.
 	Maintenance(ctx context.Context, ownerKey string) (aws.Config, error)
+	// Workspace returns temporary credentials of the mount role that open
+	// one access point of one file system and nothing else: the role's
+	// session is narrowed by a session policy naming that access point. They
+	// are for the box that mounts it, not for agentbox: nothing here calls
+	// AWS with them. ownerKey is recorded as the source identity. Never
+	// cached, logged or stored.
+	Workspace(ctx context.Context, ownerKey string, mount WorkspaceMount) (aws.Credentials, error)
 	// SourceIdentity is the value CloudTrail records for the principal.
 	SourceIdentity(p *Principal) string
 	// Region is the region every AgentCore resource lives in.
 	Region() string
+}
+
+// WorkspaceMount names what the credentials of AWSSessions.Workspace open.
+type WorkspaceMount struct {
+	// RoleARN is the mount role of the environment.
+	RoleARN string
+	// FileSystemARN and AccessPointARN are the one file system and the one
+	// access point of it the credentials are good for.
+	FileSystemARN  string
+	AccessPointARN string
+	// Duration asked for. The credential mode may give less.
+	Duration time.Duration
 }
 
 // Hop describes the next hop a relay token is minted for.

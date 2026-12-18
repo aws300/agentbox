@@ -48,11 +48,11 @@ func (s *filesystemService) MakeDir(
 		return nil, connectErr(err)
 	}
 
-	if _, err = s.d.root.Lstat(rel); err == nil {
+	if _, err = s.d.ws().Lstat(rel); err == nil {
 		return nil, connectErr(fs.ErrExist)
 	}
 
-	err = s.d.root.MkdirAll(rel, 0o755)
+	err = s.d.ws().MkdirAll(rel, 0o755)
 	if err != nil {
 		return nil, connectErr(err)
 	}
@@ -80,12 +80,12 @@ func (s *filesystemService) Move(_ context.Context, req *filesystem.MoveRequest)
 		return nil, connect.NewError(connect.CodeInvalidArgument, "the workspace root cannot be moved")
 	}
 
-	err = s.d.root.MkdirAll(filepath.Dir(dst), 0o755)
+	err = s.d.ws().MkdirAll(filepath.Dir(dst), 0o755)
 	if err != nil {
 		return nil, connectErr(err)
 	}
 
-	err = s.d.root.Rename(src, dst)
+	err = s.d.ws().Rename(src, dst)
 	if err != nil {
 		return nil, connectErr(err)
 	}
@@ -111,7 +111,7 @@ func (s *filesystemService) ListDir(
 		depth = 1
 	}
 
-	st, err := s.d.root.Stat(rel)
+	st, err := s.d.ws().Stat(rel)
 	if err != nil {
 		return nil, connectErr(err)
 	}
@@ -169,7 +169,7 @@ func (s *filesystemService) Remove(
 // list appends the entries of dir, descending depth levels. Symbolic links are
 // listed and never followed.
 func (d *Daemon) list(dir string, depth int, out *[]*filesystem.EntryInfo) error {
-	f, err := d.root.Open(dir)
+	f, err := d.ws().Open(dir)
 	if err != nil {
 		return err
 	}
@@ -210,7 +210,7 @@ func (d *Daemon) list(dir string, depth int, out *[]*filesystem.EntryInfo) error
 
 // entry describes a root-relative path. It does not follow a final link.
 func (d *Daemon) entry(rel string) (*filesystem.EntryInfo, error) {
-	st, err := d.root.Lstat(rel)
+	st, err := d.ws().Lstat(rel)
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +235,7 @@ func (d *Daemon) entry(rel string) (*filesystem.EntryInfo, error) {
 		e.Type = filesystem.FileType_FILE_TYPE_SYMLINK
 		e.IsSymlink = true
 
-		if target, err := d.root.Readlink(rel); err == nil {
+		if target, err := d.ws().Readlink(rel); err == nil {
 			e.SymlinkTarget = &target
 		}
 	case st.IsDir():

@@ -70,11 +70,16 @@ func dueInputs(rec *core.Record) (fixed time.Time, idle time.Duration) {
 	case core.StateCreating:
 		return rec.CreateDeadline, 0
 	case core.StateReady:
-		if rec.IdleTimeout > 0 {
-			return rec.ExpiresAt, rec.IdleTimeout
+		fixed = rec.ExpiresAt
+		if !rec.WakeAt.IsZero() && rec.WakeAt.Before(fixed) {
+			fixed = rec.WakeAt
 		}
 
-		return rec.ExpiresAt, 0
+		if rec.IdleTimeout > 0 {
+			return fixed, rec.IdleTimeout
+		}
+
+		return fixed, 0
 	case core.StateStopping:
 		// Always due: the downstream session still has to end.
 		return time.Time{}, 0

@@ -96,6 +96,11 @@ func Parse(raw []byte) (*Config, error) {
 
 // Validate checks every section and the references between them.
 func (c *Config) Validate() error {
+	// The one default that needs another section: a workspace's region.
+	for i := range c.Environments {
+		c.Environments[i].Workspace.applyDefaults(c.AWS.Region)
+	}
+
 	errs := []error{
 		c.Server.validate(),
 		validateIssuers(c.Issuers),

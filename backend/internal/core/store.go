@@ -68,6 +68,11 @@ type Record struct {
 	// IdleTimeout and LastActive implement the idle limit agentbox enforces.
 	IdleTimeout time.Duration `json:"idle_timeout"`
 	LastActive  time.Time     `json:"last_active"`
+	// WakeAt, when set, is an instant at which the reaper looks at a ready
+	// record although it is neither expired nor idle: a capability has work
+	// of its own to do for it then (the credentials of a mounted workspace
+	// are replaced). It moves nothing else.
+	WakeAt time.Time `json:"wake_at,omitzero"`
 	// RetainUntil: until then a stopped record keeps its name and its final
 	// state, so a repeated stop succeeds and a same-name create conflicts.
 	RetainUntil time.Time `json:"retain_until,omitzero"`
@@ -129,8 +134,9 @@ type Store interface {
 	Touch(ctx context.Context, ownerKey, kind, id string, at time.Time) error
 
 	// Due returns up to limit records of a kind, of any owner, that the
-	// reaper should look at: past ExpiresAt, idle too long, stuck in
-	// creating or stopping, or stopped and past RetainUntil. Reaper only.
+	// reaper should look at: past ExpiresAt, idle too long, ready and past
+	// WakeAt, stuck in creating or stopping, or stopped and past
+	// RetainUntil. Reaper only.
 	Due(ctx context.Context, kind string, now time.Time, limit int) ([]*Record, error)
 	// Purge deletes a stopped record and frees its name. Reaper only.
 	Purge(ctx context.Context, rec *Record) error

@@ -202,7 +202,10 @@ type Box struct {
 	// The box is stopped after this long without a call.
 	IdleTimeout *durationpb.Duration `protobuf:"bytes,7,opt,name=idle_timeout,json=idleTimeout,proto3" json:"idle_timeout,omitempty"`
 	// What the environment supports.
-	Capabilities  *BoxCapabilities `protobuf:"bytes,8,opt,name=capabilities,proto3" json:"capabilities,omitempty"`
+	Capabilities *BoxCapabilities `protobuf:"bytes,8,opt,name=capabilities,proto3" json:"capabilities,omitempty"`
+	// Set only while the box is ready and has a workspace mounted from a file system outside
+	// the box. Absent: the files of the box are its own and end with it.
+	Workspace     *BoxWorkspace `protobuf:"bytes,9,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -293,6 +296,78 @@ func (x *Box) GetCapabilities() *BoxCapabilities {
 	return nil
 }
 
+func (x *Box) GetWorkspace() *BoxWorkspace {
+	if x != nil {
+		return x.Workspace
+	}
+	return nil
+}
+
+// BoxWorkspace says that a directory of the box is a mounted file system access point. It
+// does not say which one.
+type BoxWorkspace struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// "efs".
+	Type string `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	// Where it is mounted in the box: "/workspace".
+	MountPath string `protobuf:"bytes,2,opt,name=mount_path,json=mountPath,proto3" json:"mount_path,omitempty"`
+	// "rw".
+	Mode          string `protobuf:"bytes,3,opt,name=mode,proto3" json:"mode,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BoxWorkspace) Reset() {
+	*x = BoxWorkspace{}
+	mi := &file_agentbox_v1_box_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BoxWorkspace) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BoxWorkspace) ProtoMessage() {}
+
+func (x *BoxWorkspace) ProtoReflect() protoreflect.Message {
+	mi := &file_agentbox_v1_box_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BoxWorkspace.ProtoReflect.Descriptor instead.
+func (*BoxWorkspace) Descriptor() ([]byte, []int) {
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *BoxWorkspace) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *BoxWorkspace) GetMountPath() string {
+	if x != nil {
+		return x.MountPath
+	}
+	return ""
+}
+
+func (x *BoxWorkspace) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
+}
+
 // BoxCapabilities says which operations the box's environment supports.
 type BoxCapabilities struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
@@ -308,7 +383,7 @@ type BoxCapabilities struct {
 
 func (x *BoxCapabilities) Reset() {
 	*x = BoxCapabilities{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[1]
+	mi := &file_agentbox_v1_box_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -320,7 +395,7 @@ func (x *BoxCapabilities) String() string {
 func (*BoxCapabilities) ProtoMessage() {}
 
 func (x *BoxCapabilities) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[1]
+	mi := &file_agentbox_v1_box_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -333,7 +408,7 @@ func (x *BoxCapabilities) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BoxCapabilities.ProtoReflect.Descriptor instead.
 func (*BoxCapabilities) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{1}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *BoxCapabilities) GetExecuteCode() bool {
@@ -378,14 +453,19 @@ type CreateBoxRequest struct {
 	// Optional. Makes the creation safe to retry.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// Optional. Capped by the environment.
-	IdleTimeout   *durationpb.Duration `protobuf:"bytes,3,opt,name=idle_timeout,json=idleTimeout,proto3" json:"idle_timeout,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	IdleTimeout *durationpb.Duration `protobuf:"bytes,3,opt,name=idle_timeout,json=idleTimeout,proto3" json:"idle_timeout,omitempty"`
+	// Optional. A compact JWS signed by a grant issuer of the environment's workspace
+	// configuration, bound to the access token of this very request. It authorises the mount of
+	// one access point at /workspace and names nobody: the box belongs to the caller as always.
+	// Never logged, stored or returned.
+	WorkspaceGrant string `protobuf:"bytes,4,opt,name=workspace_grant,json=workspaceGrant,proto3" json:"workspace_grant,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *CreateBoxRequest) Reset() {
 	*x = CreateBoxRequest{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[2]
+	mi := &file_agentbox_v1_box_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -397,7 +477,7 @@ func (x *CreateBoxRequest) String() string {
 func (*CreateBoxRequest) ProtoMessage() {}
 
 func (x *CreateBoxRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[2]
+	mi := &file_agentbox_v1_box_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -410,7 +490,7 @@ func (x *CreateBoxRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateBoxRequest.ProtoReflect.Descriptor instead.
 func (*CreateBoxRequest) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{2}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *CreateBoxRequest) GetEnvironment() string {
@@ -434,6 +514,13 @@ func (x *CreateBoxRequest) GetIdleTimeout() *durationpb.Duration {
 	return nil
 }
 
+func (x *CreateBoxRequest) GetWorkspaceGrant() string {
+	if x != nil {
+		return x.WorkspaceGrant
+	}
+	return ""
+}
+
 type CreateBoxResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Box           *Box                   `protobuf:"bytes,1,opt,name=box,proto3" json:"box,omitempty"`
@@ -443,7 +530,7 @@ type CreateBoxResponse struct {
 
 func (x *CreateBoxResponse) Reset() {
 	*x = CreateBoxResponse{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[3]
+	mi := &file_agentbox_v1_box_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -455,7 +542,7 @@ func (x *CreateBoxResponse) String() string {
 func (*CreateBoxResponse) ProtoMessage() {}
 
 func (x *CreateBoxResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[3]
+	mi := &file_agentbox_v1_box_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -468,7 +555,7 @@ func (x *CreateBoxResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateBoxResponse.ProtoReflect.Descriptor instead.
 func (*CreateBoxResponse) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{3}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *CreateBoxResponse) GetBox() *Box {
@@ -487,7 +574,7 @@ type GetBoxRequest struct {
 
 func (x *GetBoxRequest) Reset() {
 	*x = GetBoxRequest{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[4]
+	mi := &file_agentbox_v1_box_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -499,7 +586,7 @@ func (x *GetBoxRequest) String() string {
 func (*GetBoxRequest) ProtoMessage() {}
 
 func (x *GetBoxRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[4]
+	mi := &file_agentbox_v1_box_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -512,7 +599,7 @@ func (x *GetBoxRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBoxRequest.ProtoReflect.Descriptor instead.
 func (*GetBoxRequest) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{4}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetBoxRequest) GetBoxId() string {
@@ -531,7 +618,7 @@ type GetBoxResponse struct {
 
 func (x *GetBoxResponse) Reset() {
 	*x = GetBoxResponse{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[5]
+	mi := &file_agentbox_v1_box_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -543,7 +630,7 @@ func (x *GetBoxResponse) String() string {
 func (*GetBoxResponse) ProtoMessage() {}
 
 func (x *GetBoxResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[5]
+	mi := &file_agentbox_v1_box_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -556,7 +643,7 @@ func (x *GetBoxResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBoxResponse.ProtoReflect.Descriptor instead.
 func (*GetBoxResponse) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{5}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *GetBoxResponse) GetBox() *Box {
@@ -574,7 +661,7 @@ type ListBoxesRequest struct {
 
 func (x *ListBoxesRequest) Reset() {
 	*x = ListBoxesRequest{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[6]
+	mi := &file_agentbox_v1_box_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -586,7 +673,7 @@ func (x *ListBoxesRequest) String() string {
 func (*ListBoxesRequest) ProtoMessage() {}
 
 func (x *ListBoxesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[6]
+	mi := &file_agentbox_v1_box_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -599,7 +686,7 @@ func (x *ListBoxesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBoxesRequest.ProtoReflect.Descriptor instead.
 func (*ListBoxesRequest) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{6}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{7}
 }
 
 type ListBoxesResponse struct {
@@ -611,7 +698,7 @@ type ListBoxesResponse struct {
 
 func (x *ListBoxesResponse) Reset() {
 	*x = ListBoxesResponse{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[7]
+	mi := &file_agentbox_v1_box_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -623,7 +710,7 @@ func (x *ListBoxesResponse) String() string {
 func (*ListBoxesResponse) ProtoMessage() {}
 
 func (x *ListBoxesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[7]
+	mi := &file_agentbox_v1_box_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -636,7 +723,7 @@ func (x *ListBoxesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBoxesResponse.ProtoReflect.Descriptor instead.
 func (*ListBoxesResponse) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{7}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListBoxesResponse) GetBoxes() []*Box {
@@ -655,7 +742,7 @@ type StopBoxRequest struct {
 
 func (x *StopBoxRequest) Reset() {
 	*x = StopBoxRequest{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[8]
+	mi := &file_agentbox_v1_box_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -667,7 +754,7 @@ func (x *StopBoxRequest) String() string {
 func (*StopBoxRequest) ProtoMessage() {}
 
 func (x *StopBoxRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[8]
+	mi := &file_agentbox_v1_box_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -680,7 +767,7 @@ func (x *StopBoxRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopBoxRequest.ProtoReflect.Descriptor instead.
 func (*StopBoxRequest) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{8}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *StopBoxRequest) GetBoxId() string {
@@ -699,7 +786,7 @@ type StopBoxResponse struct {
 
 func (x *StopBoxResponse) Reset() {
 	*x = StopBoxResponse{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[9]
+	mi := &file_agentbox_v1_box_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -711,7 +798,7 @@ func (x *StopBoxResponse) String() string {
 func (*StopBoxResponse) ProtoMessage() {}
 
 func (x *StopBoxResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[9]
+	mi := &file_agentbox_v1_box_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -724,7 +811,7 @@ func (x *StopBoxResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopBoxResponse.ProtoReflect.Descriptor instead.
 func (*StopBoxResponse) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{9}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *StopBoxResponse) GetBox() *Box {
@@ -749,7 +836,7 @@ type ExecEvent struct {
 
 func (x *ExecEvent) Reset() {
 	*x = ExecEvent{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[10]
+	mi := &file_agentbox_v1_box_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -761,7 +848,7 @@ func (x *ExecEvent) String() string {
 func (*ExecEvent) ProtoMessage() {}
 
 func (x *ExecEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[10]
+	mi := &file_agentbox_v1_box_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -774,7 +861,7 @@ func (x *ExecEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecEvent.ProtoReflect.Descriptor instead.
 func (*ExecEvent) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{10}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ExecEvent) GetEvent() isExecEvent_Event {
@@ -846,7 +933,7 @@ type ExecExit struct {
 
 func (x *ExecExit) Reset() {
 	*x = ExecExit{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[11]
+	mi := &file_agentbox_v1_box_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -858,7 +945,7 @@ func (x *ExecExit) String() string {
 func (*ExecExit) ProtoMessage() {}
 
 func (x *ExecExit) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[11]
+	mi := &file_agentbox_v1_box_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -871,7 +958,7 @@ func (x *ExecExit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecExit.ProtoReflect.Descriptor instead.
 func (*ExecExit) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{11}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ExecExit) GetExitCode() int32 {
@@ -908,7 +995,7 @@ type ExecuteCodeRequest struct {
 
 func (x *ExecuteCodeRequest) Reset() {
 	*x = ExecuteCodeRequest{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[12]
+	mi := &file_agentbox_v1_box_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -920,7 +1007,7 @@ func (x *ExecuteCodeRequest) String() string {
 func (*ExecuteCodeRequest) ProtoMessage() {}
 
 func (x *ExecuteCodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[12]
+	mi := &file_agentbox_v1_box_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -933,7 +1020,7 @@ func (x *ExecuteCodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecuteCodeRequest.ProtoReflect.Descriptor instead.
 func (*ExecuteCodeRequest) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{12}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ExecuteCodeRequest) GetBoxId() string {
@@ -973,7 +1060,7 @@ type ExecuteCodeResponse struct {
 
 func (x *ExecuteCodeResponse) Reset() {
 	*x = ExecuteCodeResponse{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[13]
+	mi := &file_agentbox_v1_box_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -985,7 +1072,7 @@ func (x *ExecuteCodeResponse) String() string {
 func (*ExecuteCodeResponse) ProtoMessage() {}
 
 func (x *ExecuteCodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[13]
+	mi := &file_agentbox_v1_box_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -998,7 +1085,7 @@ func (x *ExecuteCodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecuteCodeResponse.ProtoReflect.Descriptor instead.
 func (*ExecuteCodeResponse) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{13}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ExecuteCodeResponse) GetEvent() *ExecEvent {
@@ -1020,7 +1107,7 @@ type ExecuteCommandRequest struct {
 
 func (x *ExecuteCommandRequest) Reset() {
 	*x = ExecuteCommandRequest{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[14]
+	mi := &file_agentbox_v1_box_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1032,7 +1119,7 @@ func (x *ExecuteCommandRequest) String() string {
 func (*ExecuteCommandRequest) ProtoMessage() {}
 
 func (x *ExecuteCommandRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[14]
+	mi := &file_agentbox_v1_box_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1045,7 +1132,7 @@ func (x *ExecuteCommandRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecuteCommandRequest.ProtoReflect.Descriptor instead.
 func (*ExecuteCommandRequest) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{14}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ExecuteCommandRequest) GetBoxId() string {
@@ -1078,7 +1165,7 @@ type ExecuteCommandResponse struct {
 
 func (x *ExecuteCommandResponse) Reset() {
 	*x = ExecuteCommandResponse{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[15]
+	mi := &file_agentbox_v1_box_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1090,7 +1177,7 @@ func (x *ExecuteCommandResponse) String() string {
 func (*ExecuteCommandResponse) ProtoMessage() {}
 
 func (x *ExecuteCommandResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[15]
+	mi := &file_agentbox_v1_box_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1103,7 +1190,7 @@ func (x *ExecuteCommandResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecuteCommandResponse.ProtoReflect.Descriptor instead.
 func (*ExecuteCommandResponse) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{15}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ExecuteCommandResponse) GetEvent() *ExecEvent {
@@ -1128,7 +1215,7 @@ type File struct {
 
 func (x *File) Reset() {
 	*x = File{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[16]
+	mi := &file_agentbox_v1_box_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1140,7 +1227,7 @@ func (x *File) String() string {
 func (*File) ProtoMessage() {}
 
 func (x *File) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[16]
+	mi := &file_agentbox_v1_box_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1153,7 +1240,7 @@ func (x *File) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use File.ProtoReflect.Descriptor instead.
 func (*File) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{16}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *File) GetPath() string {
@@ -1217,7 +1304,7 @@ type FileInfo struct {
 
 func (x *FileInfo) Reset() {
 	*x = FileInfo{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[17]
+	mi := &file_agentbox_v1_box_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1229,7 +1316,7 @@ func (x *FileInfo) String() string {
 func (*FileInfo) ProtoMessage() {}
 
 func (x *FileInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[17]
+	mi := &file_agentbox_v1_box_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1242,7 +1329,7 @@ func (x *FileInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileInfo.ProtoReflect.Descriptor instead.
 func (*FileInfo) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{17}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *FileInfo) GetPath() string {
@@ -1276,7 +1363,7 @@ type WriteFilesRequest struct {
 
 func (x *WriteFilesRequest) Reset() {
 	*x = WriteFilesRequest{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[18]
+	mi := &file_agentbox_v1_box_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1288,7 +1375,7 @@ func (x *WriteFilesRequest) String() string {
 func (*WriteFilesRequest) ProtoMessage() {}
 
 func (x *WriteFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[18]
+	mi := &file_agentbox_v1_box_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1301,7 +1388,7 @@ func (x *WriteFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteFilesRequest.ProtoReflect.Descriptor instead.
 func (*WriteFilesRequest) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{18}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *WriteFilesRequest) GetBoxId() string {
@@ -1326,7 +1413,7 @@ type WriteFilesResponse struct {
 
 func (x *WriteFilesResponse) Reset() {
 	*x = WriteFilesResponse{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[19]
+	mi := &file_agentbox_v1_box_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1338,7 +1425,7 @@ func (x *WriteFilesResponse) String() string {
 func (*WriteFilesResponse) ProtoMessage() {}
 
 func (x *WriteFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[19]
+	mi := &file_agentbox_v1_box_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1351,7 +1438,7 @@ func (x *WriteFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteFilesResponse.ProtoReflect.Descriptor instead.
 func (*WriteFilesResponse) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{19}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{20}
 }
 
 type ReadFilesRequest struct {
@@ -1364,7 +1451,7 @@ type ReadFilesRequest struct {
 
 func (x *ReadFilesRequest) Reset() {
 	*x = ReadFilesRequest{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[20]
+	mi := &file_agentbox_v1_box_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1376,7 +1463,7 @@ func (x *ReadFilesRequest) String() string {
 func (*ReadFilesRequest) ProtoMessage() {}
 
 func (x *ReadFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[20]
+	mi := &file_agentbox_v1_box_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1389,7 +1476,7 @@ func (x *ReadFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadFilesRequest.ProtoReflect.Descriptor instead.
 func (*ReadFilesRequest) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{20}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ReadFilesRequest) GetBoxId() string {
@@ -1415,7 +1502,7 @@ type ReadFilesResponse struct {
 
 func (x *ReadFilesResponse) Reset() {
 	*x = ReadFilesResponse{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[21]
+	mi := &file_agentbox_v1_box_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1427,7 +1514,7 @@ func (x *ReadFilesResponse) String() string {
 func (*ReadFilesResponse) ProtoMessage() {}
 
 func (x *ReadFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[21]
+	mi := &file_agentbox_v1_box_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1440,7 +1527,7 @@ func (x *ReadFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadFilesResponse.ProtoReflect.Descriptor instead.
 func (*ReadFilesResponse) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{21}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ReadFilesResponse) GetFiles() []*File {
@@ -1461,7 +1548,7 @@ type ListFilesRequest struct {
 
 func (x *ListFilesRequest) Reset() {
 	*x = ListFilesRequest{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[22]
+	mi := &file_agentbox_v1_box_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1473,7 +1560,7 @@ func (x *ListFilesRequest) String() string {
 func (*ListFilesRequest) ProtoMessage() {}
 
 func (x *ListFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[22]
+	mi := &file_agentbox_v1_box_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1486,7 +1573,7 @@ func (x *ListFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFilesRequest.ProtoReflect.Descriptor instead.
 func (*ListFilesRequest) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{22}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ListFilesRequest) GetBoxId() string {
@@ -1512,7 +1599,7 @@ type ListFilesResponse struct {
 
 func (x *ListFilesResponse) Reset() {
 	*x = ListFilesResponse{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[23]
+	mi := &file_agentbox_v1_box_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1524,7 +1611,7 @@ func (x *ListFilesResponse) String() string {
 func (*ListFilesResponse) ProtoMessage() {}
 
 func (x *ListFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[23]
+	mi := &file_agentbox_v1_box_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1537,7 +1624,7 @@ func (x *ListFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFilesResponse.ProtoReflect.Descriptor instead.
 func (*ListFilesResponse) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{23}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ListFilesResponse) GetFiles() []*FileInfo {
@@ -1557,7 +1644,7 @@ type RemoveFilesRequest struct {
 
 func (x *RemoveFilesRequest) Reset() {
 	*x = RemoveFilesRequest{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[24]
+	mi := &file_agentbox_v1_box_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1569,7 +1656,7 @@ func (x *RemoveFilesRequest) String() string {
 func (*RemoveFilesRequest) ProtoMessage() {}
 
 func (x *RemoveFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[24]
+	mi := &file_agentbox_v1_box_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1582,7 +1669,7 @@ func (x *RemoveFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveFilesRequest.ProtoReflect.Descriptor instead.
 func (*RemoveFilesRequest) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{24}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *RemoveFilesRequest) GetBoxId() string {
@@ -1607,7 +1694,7 @@ type RemoveFilesResponse struct {
 
 func (x *RemoveFilesResponse) Reset() {
 	*x = RemoveFilesResponse{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[25]
+	mi := &file_agentbox_v1_box_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1619,7 +1706,7 @@ func (x *RemoveFilesResponse) String() string {
 func (*RemoveFilesResponse) ProtoMessage() {}
 
 func (x *RemoveFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[25]
+	mi := &file_agentbox_v1_box_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1632,7 +1719,7 @@ func (x *RemoveFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveFilesResponse.ProtoReflect.Descriptor instead.
 func (*RemoveFilesResponse) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{25}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{26}
 }
 
 type CreateBoxTicketRequest struct {
@@ -1647,7 +1734,7 @@ type CreateBoxTicketRequest struct {
 
 func (x *CreateBoxTicketRequest) Reset() {
 	*x = CreateBoxTicketRequest{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[26]
+	mi := &file_agentbox_v1_box_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1659,7 +1746,7 @@ func (x *CreateBoxTicketRequest) String() string {
 func (*CreateBoxTicketRequest) ProtoMessage() {}
 
 func (x *CreateBoxTicketRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[26]
+	mi := &file_agentbox_v1_box_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1672,7 +1759,7 @@ func (x *CreateBoxTicketRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateBoxTicketRequest.ProtoReflect.Descriptor instead.
 func (*CreateBoxTicketRequest) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{26}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *CreateBoxTicketRequest) GetBoxId() string {
@@ -1708,7 +1795,7 @@ type CreateBoxTicketResponse struct {
 
 func (x *CreateBoxTicketResponse) Reset() {
 	*x = CreateBoxTicketResponse{}
-	mi := &file_agentbox_v1_box_proto_msgTypes[27]
+	mi := &file_agentbox_v1_box_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1720,7 +1807,7 @@ func (x *CreateBoxTicketResponse) String() string {
 func (*CreateBoxTicketResponse) ProtoMessage() {}
 
 func (x *CreateBoxTicketResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbox_v1_box_proto_msgTypes[27]
+	mi := &file_agentbox_v1_box_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1733,7 +1820,7 @@ func (x *CreateBoxTicketResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateBoxTicketResponse.ProtoReflect.Descriptor instead.
 func (*CreateBoxTicketResponse) Descriptor() ([]byte, []int) {
-	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{27}
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *CreateBoxTicketResponse) GetUrl() string {
@@ -1754,7 +1841,7 @@ var File_agentbox_v1_box_proto protoreflect.FileDescriptor
 
 const file_agentbox_v1_box_proto_rawDesc = "" +
 	"\n" +
-	"\x15agentbox/v1/box.proto\x12\vagentbox.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf9\x02\n" +
+	"\x15agentbox/v1/box.proto\x12\vagentbox.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb2\x03\n" +
 	"\x03Box\x12\x15\n" +
 	"\x06box_id\x18\x01 \x01(\tR\x05boxId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -1765,17 +1852,24 @@ const file_agentbox_v1_box_proto_rawDesc = "" +
 	"\vexpire_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"expireTime\x12<\n" +
 	"\fidle_timeout\x18\a \x01(\v2\x19.google.protobuf.DurationR\vidleTimeout\x12@\n" +
-	"\fcapabilities\x18\b \x01(\v2\x1c.agentbox.v1.BoxCapabilitiesR\fcapabilities\"\x9f\x01\n" +
+	"\fcapabilities\x18\b \x01(\v2\x1c.agentbox.v1.BoxCapabilitiesR\fcapabilities\x127\n" +
+	"\tworkspace\x18\t \x01(\v2\x19.agentbox.v1.BoxWorkspaceR\tworkspace\"U\n" +
+	"\fBoxWorkspace\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\tR\x04type\x12\x1d\n" +
+	"\n" +
+	"mount_path\x18\x02 \x01(\tR\tmountPath\x12\x12\n" +
+	"\x04mode\x18\x03 \x01(\tR\x04mode\"\x9f\x01\n" +
 	"\x0fBoxCapabilities\x12!\n" +
 	"\fexecute_code\x18\x01 \x01(\bR\vexecuteCode\x12'\n" +
 	"\x0fexecute_command\x18\x02 \x01(\bR\x0eexecuteCommand\x12\x14\n" +
 	"\x05files\x18\x03 \x01(\bR\x05files\x12\x14\n" +
 	"\x05shell\x18\x04 \x01(\bR\x05shell\x12\x14\n" +
-	"\x05ports\x18\x05 \x03(\x05R\x05ports\"\xd1\x01\n" +
+	"\x05ports\x18\x05 \x03(\x05R\x05ports\"\x84\x02\n" +
 	"\x10CreateBoxRequest\x12A\n" +
 	"\venvironment\x18\x01 \x01(\tB\x1f\xbaH\x1cr\x1a\x10\x01\x18?2\x14^[a-z0-9][a-z0-9-]*$R\venvironment\x12<\n" +
 	"\x04name\x18\x02 \x01(\tB(\xbaH%r#\x18?2\x1f^(|[A-Za-z0-9][A-Za-z0-9._-]*)$R\x04name\x12<\n" +
-	"\fidle_timeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\vidleTimeout\"7\n" +
+	"\fidle_timeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\vidleTimeout\x121\n" +
+	"\x0fworkspace_grant\x18\x04 \x01(\tB\b\xbaH\x05r\x03\x18\x80 R\x0eworkspaceGrant\"7\n" +
 	"\x11CreateBoxResponse\x12\"\n" +
 	"\x03box\x18\x01 \x01(\v2\x10.agentbox.v1.BoxR\x03box\"1\n" +
 	"\rGetBoxRequest\x12 \n" +
@@ -1897,91 +1991,93 @@ func file_agentbox_v1_box_proto_rawDescGZIP() []byte {
 }
 
 var file_agentbox_v1_box_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_agentbox_v1_box_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_agentbox_v1_box_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_agentbox_v1_box_proto_goTypes = []any{
 	(BoxState)(0),                   // 0: agentbox.v1.BoxState
 	(Language)(0),                   // 1: agentbox.v1.Language
 	(BoxTicketPurpose)(0),           // 2: agentbox.v1.BoxTicketPurpose
 	(*Box)(nil),                     // 3: agentbox.v1.Box
-	(*BoxCapabilities)(nil),         // 4: agentbox.v1.BoxCapabilities
-	(*CreateBoxRequest)(nil),        // 5: agentbox.v1.CreateBoxRequest
-	(*CreateBoxResponse)(nil),       // 6: agentbox.v1.CreateBoxResponse
-	(*GetBoxRequest)(nil),           // 7: agentbox.v1.GetBoxRequest
-	(*GetBoxResponse)(nil),          // 8: agentbox.v1.GetBoxResponse
-	(*ListBoxesRequest)(nil),        // 9: agentbox.v1.ListBoxesRequest
-	(*ListBoxesResponse)(nil),       // 10: agentbox.v1.ListBoxesResponse
-	(*StopBoxRequest)(nil),          // 11: agentbox.v1.StopBoxRequest
-	(*StopBoxResponse)(nil),         // 12: agentbox.v1.StopBoxResponse
-	(*ExecEvent)(nil),               // 13: agentbox.v1.ExecEvent
-	(*ExecExit)(nil),                // 14: agentbox.v1.ExecExit
-	(*ExecuteCodeRequest)(nil),      // 15: agentbox.v1.ExecuteCodeRequest
-	(*ExecuteCodeResponse)(nil),     // 16: agentbox.v1.ExecuteCodeResponse
-	(*ExecuteCommandRequest)(nil),   // 17: agentbox.v1.ExecuteCommandRequest
-	(*ExecuteCommandResponse)(nil),  // 18: agentbox.v1.ExecuteCommandResponse
-	(*File)(nil),                    // 19: agentbox.v1.File
-	(*FileInfo)(nil),                // 20: agentbox.v1.FileInfo
-	(*WriteFilesRequest)(nil),       // 21: agentbox.v1.WriteFilesRequest
-	(*WriteFilesResponse)(nil),      // 22: agentbox.v1.WriteFilesResponse
-	(*ReadFilesRequest)(nil),        // 23: agentbox.v1.ReadFilesRequest
-	(*ReadFilesResponse)(nil),       // 24: agentbox.v1.ReadFilesResponse
-	(*ListFilesRequest)(nil),        // 25: agentbox.v1.ListFilesRequest
-	(*ListFilesResponse)(nil),       // 26: agentbox.v1.ListFilesResponse
-	(*RemoveFilesRequest)(nil),      // 27: agentbox.v1.RemoveFilesRequest
-	(*RemoveFilesResponse)(nil),     // 28: agentbox.v1.RemoveFilesResponse
-	(*CreateBoxTicketRequest)(nil),  // 29: agentbox.v1.CreateBoxTicketRequest
-	(*CreateBoxTicketResponse)(nil), // 30: agentbox.v1.CreateBoxTicketResponse
-	(*timestamppb.Timestamp)(nil),   // 31: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),     // 32: google.protobuf.Duration
+	(*BoxWorkspace)(nil),            // 4: agentbox.v1.BoxWorkspace
+	(*BoxCapabilities)(nil),         // 5: agentbox.v1.BoxCapabilities
+	(*CreateBoxRequest)(nil),        // 6: agentbox.v1.CreateBoxRequest
+	(*CreateBoxResponse)(nil),       // 7: agentbox.v1.CreateBoxResponse
+	(*GetBoxRequest)(nil),           // 8: agentbox.v1.GetBoxRequest
+	(*GetBoxResponse)(nil),          // 9: agentbox.v1.GetBoxResponse
+	(*ListBoxesRequest)(nil),        // 10: agentbox.v1.ListBoxesRequest
+	(*ListBoxesResponse)(nil),       // 11: agentbox.v1.ListBoxesResponse
+	(*StopBoxRequest)(nil),          // 12: agentbox.v1.StopBoxRequest
+	(*StopBoxResponse)(nil),         // 13: agentbox.v1.StopBoxResponse
+	(*ExecEvent)(nil),               // 14: agentbox.v1.ExecEvent
+	(*ExecExit)(nil),                // 15: agentbox.v1.ExecExit
+	(*ExecuteCodeRequest)(nil),      // 16: agentbox.v1.ExecuteCodeRequest
+	(*ExecuteCodeResponse)(nil),     // 17: agentbox.v1.ExecuteCodeResponse
+	(*ExecuteCommandRequest)(nil),   // 18: agentbox.v1.ExecuteCommandRequest
+	(*ExecuteCommandResponse)(nil),  // 19: agentbox.v1.ExecuteCommandResponse
+	(*File)(nil),                    // 20: agentbox.v1.File
+	(*FileInfo)(nil),                // 21: agentbox.v1.FileInfo
+	(*WriteFilesRequest)(nil),       // 22: agentbox.v1.WriteFilesRequest
+	(*WriteFilesResponse)(nil),      // 23: agentbox.v1.WriteFilesResponse
+	(*ReadFilesRequest)(nil),        // 24: agentbox.v1.ReadFilesRequest
+	(*ReadFilesResponse)(nil),       // 25: agentbox.v1.ReadFilesResponse
+	(*ListFilesRequest)(nil),        // 26: agentbox.v1.ListFilesRequest
+	(*ListFilesResponse)(nil),       // 27: agentbox.v1.ListFilesResponse
+	(*RemoveFilesRequest)(nil),      // 28: agentbox.v1.RemoveFilesRequest
+	(*RemoveFilesResponse)(nil),     // 29: agentbox.v1.RemoveFilesResponse
+	(*CreateBoxTicketRequest)(nil),  // 30: agentbox.v1.CreateBoxTicketRequest
+	(*CreateBoxTicketResponse)(nil), // 31: agentbox.v1.CreateBoxTicketResponse
+	(*timestamppb.Timestamp)(nil),   // 32: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),     // 33: google.protobuf.Duration
 }
 var file_agentbox_v1_box_proto_depIdxs = []int32{
 	0,  // 0: agentbox.v1.Box.state:type_name -> agentbox.v1.BoxState
-	31, // 1: agentbox.v1.Box.create_time:type_name -> google.protobuf.Timestamp
-	31, // 2: agentbox.v1.Box.expire_time:type_name -> google.protobuf.Timestamp
-	32, // 3: agentbox.v1.Box.idle_timeout:type_name -> google.protobuf.Duration
-	4,  // 4: agentbox.v1.Box.capabilities:type_name -> agentbox.v1.BoxCapabilities
-	32, // 5: agentbox.v1.CreateBoxRequest.idle_timeout:type_name -> google.protobuf.Duration
-	3,  // 6: agentbox.v1.CreateBoxResponse.box:type_name -> agentbox.v1.Box
-	3,  // 7: agentbox.v1.GetBoxResponse.box:type_name -> agentbox.v1.Box
-	3,  // 8: agentbox.v1.ListBoxesResponse.boxes:type_name -> agentbox.v1.Box
-	3,  // 9: agentbox.v1.StopBoxResponse.box:type_name -> agentbox.v1.Box
-	14, // 10: agentbox.v1.ExecEvent.exit:type_name -> agentbox.v1.ExecExit
-	32, // 11: agentbox.v1.ExecExit.duration:type_name -> google.protobuf.Duration
-	1,  // 12: agentbox.v1.ExecuteCodeRequest.language:type_name -> agentbox.v1.Language
-	13, // 13: agentbox.v1.ExecuteCodeResponse.event:type_name -> agentbox.v1.ExecEvent
-	32, // 14: agentbox.v1.ExecuteCommandRequest.timeout:type_name -> google.protobuf.Duration
-	13, // 15: agentbox.v1.ExecuteCommandResponse.event:type_name -> agentbox.v1.ExecEvent
-	19, // 16: agentbox.v1.WriteFilesRequest.files:type_name -> agentbox.v1.File
-	19, // 17: agentbox.v1.ReadFilesResponse.files:type_name -> agentbox.v1.File
-	20, // 18: agentbox.v1.ListFilesResponse.files:type_name -> agentbox.v1.FileInfo
-	2,  // 19: agentbox.v1.CreateBoxTicketRequest.purpose:type_name -> agentbox.v1.BoxTicketPurpose
-	31, // 20: agentbox.v1.CreateBoxTicketResponse.expire_time:type_name -> google.protobuf.Timestamp
-	5,  // 21: agentbox.v1.BoxService.CreateBox:input_type -> agentbox.v1.CreateBoxRequest
-	7,  // 22: agentbox.v1.BoxService.GetBox:input_type -> agentbox.v1.GetBoxRequest
-	9,  // 23: agentbox.v1.BoxService.ListBoxes:input_type -> agentbox.v1.ListBoxesRequest
-	11, // 24: agentbox.v1.BoxService.StopBox:input_type -> agentbox.v1.StopBoxRequest
-	15, // 25: agentbox.v1.BoxService.ExecuteCode:input_type -> agentbox.v1.ExecuteCodeRequest
-	17, // 26: agentbox.v1.BoxService.ExecuteCommand:input_type -> agentbox.v1.ExecuteCommandRequest
-	21, // 27: agentbox.v1.BoxService.WriteFiles:input_type -> agentbox.v1.WriteFilesRequest
-	23, // 28: agentbox.v1.BoxService.ReadFiles:input_type -> agentbox.v1.ReadFilesRequest
-	25, // 29: agentbox.v1.BoxService.ListFiles:input_type -> agentbox.v1.ListFilesRequest
-	27, // 30: agentbox.v1.BoxService.RemoveFiles:input_type -> agentbox.v1.RemoveFilesRequest
-	29, // 31: agentbox.v1.BoxService.CreateBoxTicket:input_type -> agentbox.v1.CreateBoxTicketRequest
-	6,  // 32: agentbox.v1.BoxService.CreateBox:output_type -> agentbox.v1.CreateBoxResponse
-	8,  // 33: agentbox.v1.BoxService.GetBox:output_type -> agentbox.v1.GetBoxResponse
-	10, // 34: agentbox.v1.BoxService.ListBoxes:output_type -> agentbox.v1.ListBoxesResponse
-	12, // 35: agentbox.v1.BoxService.StopBox:output_type -> agentbox.v1.StopBoxResponse
-	16, // 36: agentbox.v1.BoxService.ExecuteCode:output_type -> agentbox.v1.ExecuteCodeResponse
-	18, // 37: agentbox.v1.BoxService.ExecuteCommand:output_type -> agentbox.v1.ExecuteCommandResponse
-	22, // 38: agentbox.v1.BoxService.WriteFiles:output_type -> agentbox.v1.WriteFilesResponse
-	24, // 39: agentbox.v1.BoxService.ReadFiles:output_type -> agentbox.v1.ReadFilesResponse
-	26, // 40: agentbox.v1.BoxService.ListFiles:output_type -> agentbox.v1.ListFilesResponse
-	28, // 41: agentbox.v1.BoxService.RemoveFiles:output_type -> agentbox.v1.RemoveFilesResponse
-	30, // 42: agentbox.v1.BoxService.CreateBoxTicket:output_type -> agentbox.v1.CreateBoxTicketResponse
-	32, // [32:43] is the sub-list for method output_type
-	21, // [21:32] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	32, // 1: agentbox.v1.Box.create_time:type_name -> google.protobuf.Timestamp
+	32, // 2: agentbox.v1.Box.expire_time:type_name -> google.protobuf.Timestamp
+	33, // 3: agentbox.v1.Box.idle_timeout:type_name -> google.protobuf.Duration
+	5,  // 4: agentbox.v1.Box.capabilities:type_name -> agentbox.v1.BoxCapabilities
+	4,  // 5: agentbox.v1.Box.workspace:type_name -> agentbox.v1.BoxWorkspace
+	33, // 6: agentbox.v1.CreateBoxRequest.idle_timeout:type_name -> google.protobuf.Duration
+	3,  // 7: agentbox.v1.CreateBoxResponse.box:type_name -> agentbox.v1.Box
+	3,  // 8: agentbox.v1.GetBoxResponse.box:type_name -> agentbox.v1.Box
+	3,  // 9: agentbox.v1.ListBoxesResponse.boxes:type_name -> agentbox.v1.Box
+	3,  // 10: agentbox.v1.StopBoxResponse.box:type_name -> agentbox.v1.Box
+	15, // 11: agentbox.v1.ExecEvent.exit:type_name -> agentbox.v1.ExecExit
+	33, // 12: agentbox.v1.ExecExit.duration:type_name -> google.protobuf.Duration
+	1,  // 13: agentbox.v1.ExecuteCodeRequest.language:type_name -> agentbox.v1.Language
+	14, // 14: agentbox.v1.ExecuteCodeResponse.event:type_name -> agentbox.v1.ExecEvent
+	33, // 15: agentbox.v1.ExecuteCommandRequest.timeout:type_name -> google.protobuf.Duration
+	14, // 16: agentbox.v1.ExecuteCommandResponse.event:type_name -> agentbox.v1.ExecEvent
+	20, // 17: agentbox.v1.WriteFilesRequest.files:type_name -> agentbox.v1.File
+	20, // 18: agentbox.v1.ReadFilesResponse.files:type_name -> agentbox.v1.File
+	21, // 19: agentbox.v1.ListFilesResponse.files:type_name -> agentbox.v1.FileInfo
+	2,  // 20: agentbox.v1.CreateBoxTicketRequest.purpose:type_name -> agentbox.v1.BoxTicketPurpose
+	32, // 21: agentbox.v1.CreateBoxTicketResponse.expire_time:type_name -> google.protobuf.Timestamp
+	6,  // 22: agentbox.v1.BoxService.CreateBox:input_type -> agentbox.v1.CreateBoxRequest
+	8,  // 23: agentbox.v1.BoxService.GetBox:input_type -> agentbox.v1.GetBoxRequest
+	10, // 24: agentbox.v1.BoxService.ListBoxes:input_type -> agentbox.v1.ListBoxesRequest
+	12, // 25: agentbox.v1.BoxService.StopBox:input_type -> agentbox.v1.StopBoxRequest
+	16, // 26: agentbox.v1.BoxService.ExecuteCode:input_type -> agentbox.v1.ExecuteCodeRequest
+	18, // 27: agentbox.v1.BoxService.ExecuteCommand:input_type -> agentbox.v1.ExecuteCommandRequest
+	22, // 28: agentbox.v1.BoxService.WriteFiles:input_type -> agentbox.v1.WriteFilesRequest
+	24, // 29: agentbox.v1.BoxService.ReadFiles:input_type -> agentbox.v1.ReadFilesRequest
+	26, // 30: agentbox.v1.BoxService.ListFiles:input_type -> agentbox.v1.ListFilesRequest
+	28, // 31: agentbox.v1.BoxService.RemoveFiles:input_type -> agentbox.v1.RemoveFilesRequest
+	30, // 32: agentbox.v1.BoxService.CreateBoxTicket:input_type -> agentbox.v1.CreateBoxTicketRequest
+	7,  // 33: agentbox.v1.BoxService.CreateBox:output_type -> agentbox.v1.CreateBoxResponse
+	9,  // 34: agentbox.v1.BoxService.GetBox:output_type -> agentbox.v1.GetBoxResponse
+	11, // 35: agentbox.v1.BoxService.ListBoxes:output_type -> agentbox.v1.ListBoxesResponse
+	13, // 36: agentbox.v1.BoxService.StopBox:output_type -> agentbox.v1.StopBoxResponse
+	17, // 37: agentbox.v1.BoxService.ExecuteCode:output_type -> agentbox.v1.ExecuteCodeResponse
+	19, // 38: agentbox.v1.BoxService.ExecuteCommand:output_type -> agentbox.v1.ExecuteCommandResponse
+	23, // 39: agentbox.v1.BoxService.WriteFiles:output_type -> agentbox.v1.WriteFilesResponse
+	25, // 40: agentbox.v1.BoxService.ReadFiles:output_type -> agentbox.v1.ReadFilesResponse
+	27, // 41: agentbox.v1.BoxService.ListFiles:output_type -> agentbox.v1.ListFilesResponse
+	29, // 42: agentbox.v1.BoxService.RemoveFiles:output_type -> agentbox.v1.RemoveFilesResponse
+	31, // 43: agentbox.v1.BoxService.CreateBoxTicket:output_type -> agentbox.v1.CreateBoxTicketResponse
+	33, // [33:44] is the sub-list for method output_type
+	22, // [22:33] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_agentbox_v1_box_proto_init() }
@@ -1989,12 +2085,12 @@ func file_agentbox_v1_box_proto_init() {
 	if File_agentbox_v1_box_proto != nil {
 		return
 	}
-	file_agentbox_v1_box_proto_msgTypes[10].OneofWrappers = []any{
+	file_agentbox_v1_box_proto_msgTypes[11].OneofWrappers = []any{
 		(*ExecEvent_Stdout)(nil),
 		(*ExecEvent_Stderr)(nil),
 		(*ExecEvent_Exit)(nil),
 	}
-	file_agentbox_v1_box_proto_msgTypes[16].OneofWrappers = []any{
+	file_agentbox_v1_box_proto_msgTypes[17].OneofWrappers = []any{
 		(*File_Text)(nil),
 		(*File_Data)(nil),
 	}
@@ -2004,7 +2100,7 @@ func file_agentbox_v1_box_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agentbox_v1_box_proto_rawDesc), len(file_agentbox_v1_box_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   28,
+			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -139,7 +139,7 @@ func TestSDKInvokeIsSignedForTheSession(t *testing.T) {
 
 	ctx, trace := box.WithCallTrace(t.Context())
 
-	endpoint, err := ac.invoke(ctx, tgt, initPayload(tgt))
+	endpoint, _, err := ac.invoke(ctx, tgt, initPayload(tgt))
 	if err != nil {
 		t.Fatal(err)
 	}

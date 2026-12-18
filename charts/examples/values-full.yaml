@@ -135,6 +135,37 @@ agentbox:
           # The image has a desktop: boxes of this environment get the desktop_* tools.
           desktop: true
         max_session_ttl: 2h
+      # A box whose /workspace can be a shared project directory (docs/architecture.zh.md §6.1):
+      # a caller product that signs workspace grants gets one EFS access point mounted there.
+      # The image needs boxd-init (images/base 0.7.0 or later); the mount role comes from the
+      # CloudFormation stack (parameter WorkspaceFileSystemId, output WorkspaceMountRoleArn).
+      - name: tools-shared
+        backend: runtime
+        version: "1"
+        description: Custom image; /workspace can be a shared project directory.
+        runtime:
+          arn: arn:aws:bedrock-agentcore:us-west-2:111122223333:runtime/agentbox_tools_shared-jkl012
+          qualifier: DEFAULT
+          auth: iam
+          daemon: boxd
+          daemon_port: 8000
+          allowed_ports: [8000]
+          workdir: /workspace
+        max_session_ttl: 8h
+        workspace:
+          enabled: true
+          file_system_id: fs-0123456789abcdef0
+          mount_role_arn: arn:aws:iam::111122223333:role/agentbox-workspace-mount
+          # Who may sign a grant. The audience is what that product puts in `aud`.
+          grant_issuers:
+            - issuer: https://agents.example.com
+              jwks_uri: https://agents.example.com/.well-known/workspace-grant-jwks.json
+              audience: https://agentbox.example.com
+          # What the runtime is registered with; a mounted box is stopped by agentbox, flushed,
+          # before either limit.
+          runtime_idle_timeout: 15m
+          runtime_max_lifetime: 8h
+          flush_timeout: 120s
       # The base image of images/base with its boxd daemon: the target of the E2B layer.
       - name: e2b-base
         backend: runtime

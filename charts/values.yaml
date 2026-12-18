@@ -205,6 +205,20 @@ agentbox:
     # properties of an environment; a request only names one. A runtime environment whose
     # image has a desktop (images/desktop) sets runtime.desktop: true; its boxes then get the
     # desktop_* tools.
+    #
+    # A runtime environment with `daemon: boxd` and `auth: iam` can also mount a shared project
+    # directory at /workspace, for a caller product that signs a workspace grant per box
+    # (docs/usage.md, "A shared workspace"). Off unless the environment has:
+    #   workspace:
+    #     enabled: true
+    #     file_system_id: fs-...              # EFS, in aws.region and this account by default
+    #     mount_role_arn: arn:aws:iam::<account>:role/<stack>-workspace-mount
+    #     grant_issuers:                      # who may sign a grant: ES256 keys at jwks_uri
+    #       - {issuer: https://..., jwks_uri: https://.../jwks.json, audience: https://<this host>}
+    #     credential_duration: 1h             # replaced at half of it, for the life of the box
+    #     flush_timeout: 120s                 # wait for the box to write out before it stops (max 300s)
+    #     runtime_idle_timeout: 15m           # what the runtime is registered with; a mounted box
+    #     runtime_max_lifetime: 8h            #   is flushed and stopped by agentbox before either
     environments:
       - name: code
         backend: code_interpreter

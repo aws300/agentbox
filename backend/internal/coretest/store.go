@@ -247,7 +247,8 @@ func (s *Store) Due(_ context.Context, kind string, now time.Time, limit int) ([
 		case core.StateStopping:
 			due = true
 		case core.StateReady:
-			due = now.After(r.ExpiresAt) || (r.IdleTimeout > 0 && now.Sub(r.LastActive) > r.IdleTimeout)
+			due = now.After(r.ExpiresAt) || (r.IdleTimeout > 0 && now.Sub(r.LastActive) > r.IdleTimeout) ||
+				(!r.WakeAt.IsZero() && now.After(r.WakeAt))
 		}
 
 		if due {

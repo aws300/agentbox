@@ -26,7 +26,10 @@ type ambient struct {
 func (a ambient) Config(context.Context, *core.Principal) (aws.Config, error) { return a.cfg, nil }
 func (a ambient) Maintenance(context.Context, string) (aws.Config, error)     { return a.cfg, nil }
 func (ambient) SourceIdentity(p *core.Principal) string                       { return p.OwnerKey }
-func (a ambient) Region() string                                              { return a.cfg.Region }
+func (ambient) Workspace(context.Context, string, core.WorkspaceMount) (aws.Credentials, error) {
+	return aws.Credentials{}, core.Unsupported("no workspace")
+}
+func (a ambient) Region() string { return a.cfg.Region }
 
 // TestLiveCodeBox creates a real box on the AWS-managed Code Interpreter,
 // runs code, a command and the file operations in it, and stops it.

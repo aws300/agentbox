@@ -68,28 +68,28 @@ type localAgentCore struct {
 	client   *http.Client
 }
 
-func (l localAgentCore) invoke(ctx context.Context, _ target, payload []byte) (string, error) {
+func (l localAgentCore) invoke(ctx context.Context, _ target, payload []byte) (string, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, l.contract+"/invocations", bytes.NewReader(payload))
 	if err != nil {
-		return "", fmt.Errorf("runtime: local daemon: %w", err)
+		return "", nil, fmt.Errorf("runtime: local daemon: %w", err)
 	}
 
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := l.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("runtime: local daemon: %w", err)
+		return "", nil, fmt.Errorf("runtime: local daemon: %w", err)
 	}
 
 	defer func() { _ = resp.Body.Close() }()
 
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	answer, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("runtime: local daemon: initialisation answered %d", resp.StatusCode)
+		return "", nil, fmt.Errorf("runtime: local daemon: initialisation answered %d", resp.StatusCode)
 	}
 
-	return localEndpoint, nil
+	return localEndpoint, answer, nil
 }
 
 func (localAgentCore) command(

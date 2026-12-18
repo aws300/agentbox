@@ -2,6 +2,7 @@ package identity
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"hash"
@@ -141,6 +142,15 @@ func tokenIDFromToken(issuer, rawToken string) string {
 	t.field(fieldToken, rawToken)
 
 	return t.sum()
+}
+
+// TokenHash is the SHA-256 of an access token, base64url without padding:
+// the "ath" value of RFC 9449 §4.2. Something issued for one token (a
+// workspace grant) names the token by it.
+func TokenHash(rawToken string) string {
+	sum := sha256.Sum256([]byte(rawToken))
+
+	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
 // TokenRevocationKey is the core.Store revocation key of one token. tokenID

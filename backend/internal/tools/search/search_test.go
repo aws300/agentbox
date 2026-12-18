@@ -822,7 +822,10 @@ type liveSessions struct {
 func (l liveSessions) Config(context.Context, *core.Principal) (aws.Config, error) { return l.cfg, nil }
 func (l liveSessions) Maintenance(context.Context, string) (aws.Config, error)     { return l.cfg, nil }
 func (l liveSessions) SourceIdentity(*core.Principal) string                       { return "live-test" }
-func (l liveSessions) Region() string                                              { return l.cfg.Region }
+func (l liveSessions) Workspace(context.Context, string, core.WorkspaceMount) (aws.Credentials, error) {
+	return aws.Credentials{}, core.Unsupported("no workspace")
+}
+func (l liveSessions) Region() string { return l.cfg.Region }
 
 // TestLiveSearch runs one real query with the process's AWS credentials.
 // AGENTBOX_LIVE=1 enables it; AWS_REGION picks the region (default

@@ -58,6 +58,7 @@ import (
 	"github.com/aws300/agentbox/backend/internal/tools/browser"
 	"github.com/aws300/agentbox/backend/internal/tools/search"
 	"github.com/aws300/agentbox/backend/internal/tools/toolset"
+	"github.com/aws300/agentbox/backend/internal/wsgrant"
 )
 
 // runtimeOptions are added to the Runtime v2 backend. Always empty outside
@@ -134,7 +135,10 @@ func New(ctx context.Context, cfg *Config, ab *config.Config, opts ...grpcmux.Op
 	boxes := box.NewService(ab, store, authorizer, sessions, auditor, map[string]box.Backend{
 		config.BackendCodeInterpreter: codeinterpreter.New(),
 		config.BackendRuntime:         runtime.New(relayer, runtimeOptions...),
-	})
+	}, boxOptions(ab, store)...)
+	// A mounted box that is being ended is flushed in the background; on a
+	// shutdown the step is given up for another replica to take over.
+	graceful.AddCloser(boxes.Close)
 	boxTickets := box.NewTickets(ab, store, authorizer)
 	browsers := browser.NewService(ab, store, authorizer, sessions, auditor)
 	searcher := search.NewService(ab, store, authorizer, sessions, auditor)
@@ -233,6 +237,18 @@ func newStore(cfg *Config) core.Store {
 	}
 
 	return state.NewRedis(cfg.Dependencies.Redis.Client())
+}
+
+// boxOptions turns the workspace grants on when an environment has a
+// workspace. Without one a creation that carries a grant is refused.
+func boxOptions(ab *config.Config, store core.Store) []box.Option {
+	for i := range ab.Environments {
+		if ab.Environments[i].Workspace.Enabled {
+			return []box.Option{box.WithWorkspaceGrants(wsgrant.New(ab, store))}
+		}
+	}
+
+	return nil
 }
 
 // validateTools fails the start when two capabilities offer a tool of the same

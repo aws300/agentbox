@@ -73,7 +73,11 @@ type fakeAgentCore struct {
 	shell    bool
 	err      error
 
-	invokes  []target
+	invokes []target
+	// payloads are the bodies of the invocations; answer, when set, makes
+	// the image's answer from one.
+	payloads [][]byte
+	answer   func(payload []byte) []byte
 	commands []string
 	timeouts []time.Duration
 	stops    []string
@@ -86,13 +90,19 @@ func (f *fakeAgentCore) factory() func(context.Context, box.Session, *Backend) (
 	return func(context.Context, box.Session, *Backend) (agentCore, error) { return f, nil }
 }
 
-func (f *fakeAgentCore) invoke(_ context.Context, t target, _ []byte) (string, error) {
+func (f *fakeAgentCore) invoke(_ context.Context, t target, payload []byte) (string, []byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.invokes = append(f.invokes, t)
+	f.payloads = append(f.payloads, bytes.Clone(payload))
 
-	return f.endpoint, f.err
+	var answer []byte
+	if f.answer != nil {
+		answer = f.answer(payload)
+	}
+
+	return f.endpoint, answer, f.err
 }
 
 func (f *fakeAgentCore) command(

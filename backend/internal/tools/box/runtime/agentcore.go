@@ -28,8 +28,10 @@ var errNoSession = errors.New("runtime: the record has no runtime session id or 
 type agentCore interface {
 	// invoke calls InvokeAgentRuntime, which creates the session if needed
 	// and runs the image's initialisation. It returns the session endpoint
-	// URL when the runtime has allowedPorts.
-	invoke(ctx context.Context, t target, payload []byte) (endpointURL string, err error)
+	// URL when the runtime has allowedPorts, and the image's answer (at
+	// most maxAnswer bytes of it). The payload may hold credentials: an
+	// implementation never logs it.
+	invoke(ctx context.Context, t target, payload []byte) (endpointURL string, answer []byte, err error)
 	// command calls InvokeAgentRuntimeCommand and reports output as it
 	// arrives. A stream that ends without an exit is an error.
 	command(ctx context.Context, t target, command string, timeout time.Duration,
@@ -105,7 +107,10 @@ func (b *Backend) hopToken(ctx context.Context, s box.Session) (string, error) {
 	return token, nil
 }
 
-func (c *sdkClient) invoke(ctx context.Context, t target, payload []byte) (string, error) {
+// maxAnswer bounds the answer of an invocation that is read.
+const maxAnswer = 64 << 10
+
+func (c *sdkClient) invoke(ctx context.Context, t target, payload []byte) (string, []byte, error) {
 	out, err := c.api.InvokeAgentRuntime(ctx, &bedrockagentcore.InvokeAgentRuntimeInput{
 		AgentRuntimeArn:  aws.String(t.arn),
 		Qualifier:        optional(t.qualifier),
@@ -115,18 +120,20 @@ func (c *sdkClient) invoke(ctx context.Context, t target, payload []byte) (strin
 		Payload:          payload,
 	})
 	if err != nil {
-		return "", fmt.Errorf("InvokeAgentRuntime: %w", err)
+		return "", nil, fmt.Errorf("InvokeAgentRuntime: %w", err)
 	}
 
 	noteRequest(ctx, out.ResultMetadata)
 
+	var answer []byte
+
 	if out.Response != nil {
-		// The answer of the initialisation carries nothing agentbox uses.
+		answer, _ = io.ReadAll(io.LimitReader(out.Response, maxAnswer))
 		_, _ = io.Copy(io.Discard, io.LimitReader(out.Response, 1<<20))
 		_ = out.Response.Close()
 	}
 
-	return aws.ToString(out.SessionEndpointUrl), nil
+	return aws.ToString(out.SessionEndpointUrl), answer, nil
 }
 
 func (c *sdkClient) command(

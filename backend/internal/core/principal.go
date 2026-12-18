@@ -61,6 +61,11 @@ type Principal struct {
 	// TokenID is a digest identifying the token in audit and revocation. It is
 	// never the token and cannot be turned back into it.
 	TokenID string
+	// TokenHash is the SHA-256 of the access token as the request carried it,
+	// base64url without padding (the "ath" of RFC 9449 §4.2). It lets a
+	// capability check that something was issued for this very token
+	// without ever holding the token. Never logged or audited.
+	TokenHash string
 	// ExpiresAt is the access token's exp. No new downstream call is started
 	// after it, including one that would use cached credentials.
 	ExpiresAt time.Time

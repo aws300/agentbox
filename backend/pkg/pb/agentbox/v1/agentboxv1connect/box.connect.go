@@ -132,14 +132,27 @@ var (
 type BoxServiceClient interface {
 	// CreateBox creates a box. With a name, a retry by the same principal with the same
 	// parameters returns the same box; the same name with other parameters, or a name still
-	// retained after a stop, is ALREADY_EXISTS. Over quota is RESOURCE_EXHAUSTED. A creation
-	// whose downstream result is not known yet is UNAVAILABLE and may be retried as is.
+	// retained after a stop (a box that is stopping included), is ALREADY_EXISTS. Over quota is
+	// RESOURCE_EXHAUSTED. A creation whose downstream result is not known yet is UNAVAILABLE and
+	// may be retried as is.
+	//
+	// With workspace_grant the box mounts the access point the grant names, or is not created.
+	// A refusal carries one of these words at the start of its message: workspace_not_enabled
+	// (FAILED_PRECONDITION: the environment has no workspace), workspace_grant_invalid
+	// (INVALID_ARGUMENT), workspace_grant_audience, workspace_grant_expired,
+	// workspace_grant_binding, workspace_grant_scope, workspace_grant_replayed
+	// (PERMISSION_DENIED), workspace_grant_keys (UNAVAILABLE), workspace_grant_mismatch
+	// (FAILED_PRECONDITION: the box of that name exists with another workspace or with none),
+	// workspace_mount_failed (UNAVAILABLE: the box could not mount; nothing is left behind).
 	CreateBox(context.Context, *v1.CreateBoxRequest) (*v1.CreateBoxResponse, error)
 	// GetBox returns one of the caller's boxes.
 	GetBox(context.Context, *v1.GetBoxRequest) (*v1.GetBoxResponse, error)
 	// ListBoxes lists the caller's boxes that are not stopped.
 	ListBoxes(context.Context, *v1.ListBoxesRequest) (*v1.ListBoxesResponse, error)
-	// StopBox ends the box and its downstream session. Stopping a stopped box succeeds.
+	// StopBox ends the box and its downstream session. Stopping a stopped box succeeds. A box
+	// with a mounted workspace is answered at once in BOX_STATE_STOPPING: its writes are flushed
+	// to the file system first, then its session is ended, in the background. Until then it
+	// takes no new work and still counts against the quota.
 	StopBox(context.Context, *v1.StopBoxRequest) (*v1.StopBoxResponse, error)
 	// ExecuteCode runs Python, JavaScript or TypeScript in the box's stateful interpreter.
 	// Only environments backed by Code Interpreter support it; others answer
@@ -213,14 +226,27 @@ func (s BoxServiceExecuteCommandClientStream) Close() error {
 type BoxServiceHandler interface {
 	// CreateBox creates a box. With a name, a retry by the same principal with the same
 	// parameters returns the same box; the same name with other parameters, or a name still
-	// retained after a stop, is ALREADY_EXISTS. Over quota is RESOURCE_EXHAUSTED. A creation
-	// whose downstream result is not known yet is UNAVAILABLE and may be retried as is.
+	// retained after a stop (a box that is stopping included), is ALREADY_EXISTS. Over quota is
+	// RESOURCE_EXHAUSTED. A creation whose downstream result is not known yet is UNAVAILABLE and
+	// may be retried as is.
+	//
+	// With workspace_grant the box mounts the access point the grant names, or is not created.
+	// A refusal carries one of these words at the start of its message: workspace_not_enabled
+	// (FAILED_PRECONDITION: the environment has no workspace), workspace_grant_invalid
+	// (INVALID_ARGUMENT), workspace_grant_audience, workspace_grant_expired,
+	// workspace_grant_binding, workspace_grant_scope, workspace_grant_replayed
+	// (PERMISSION_DENIED), workspace_grant_keys (UNAVAILABLE), workspace_grant_mismatch
+	// (FAILED_PRECONDITION: the box of that name exists with another workspace or with none),
+	// workspace_mount_failed (UNAVAILABLE: the box could not mount; nothing is left behind).
 	CreateBox(context.Context, *v1.CreateBoxRequest) (*v1.CreateBoxResponse, error)
 	// GetBox returns one of the caller's boxes.
 	GetBox(context.Context, *v1.GetBoxRequest) (*v1.GetBoxResponse, error)
 	// ListBoxes lists the caller's boxes that are not stopped.
 	ListBoxes(context.Context, *v1.ListBoxesRequest) (*v1.ListBoxesResponse, error)
-	// StopBox ends the box and its downstream session. Stopping a stopped box succeeds.
+	// StopBox ends the box and its downstream session. Stopping a stopped box succeeds. A box
+	// with a mounted workspace is answered at once in BOX_STATE_STOPPING: its writes are flushed
+	// to the file system first, then its session is ended, in the background. Until then it
+	// takes no new work and still counts against the quota.
 	StopBox(context.Context, *v1.StopBoxRequest) (*v1.StopBoxResponse, error)
 	// ExecuteCode runs Python, JavaScript or TypeScript in the box's stateful interpreter.
 	// Only environments backed by Code Interpreter support it; others answer

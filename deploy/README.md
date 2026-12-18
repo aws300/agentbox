@@ -19,7 +19,8 @@ needs a few AWS resources in the same account and region as every AgentCore reso
 | KMS key (`RSA_2048` by default, `SIGN_VERIFY`) and alias | Signs relay tokens, the short-lived JWTs agentbox presents to STS and to AgentCore. The private key never leaves KMS. The key policy lets only the pod role call `kms:Sign` (with the matching signing algorithm) and `kms:GetPublicKey` |
 | IAM OIDC provider `https://<PublicHost>/relay`, audience `sts.amazonaws.com` | Lets STS trust relay tokens. Created only when `CreateRelayOidcProvider=true` |
 | Data-plane role `<stack>-data-plane` | Assumed once per principal, with session tags and a source identity, so CloudTrail shows who acted. Holds the AgentCore data-plane permissions: Code Interpreter sessions and invoke, Browser sessions and streams, browser profiles (create, list, save a session), Web Search, Runtime invoke/command/shell/stop, Harness invoke |
-| Maintenance role `<stack>-maintenance` | Assumed only by the background reaper. Get, list and stop sessions; cannot create or run anything |
+| Maintenance role `<stack>-maintenance` | Assumed only by the background reaper. Get, list and stop sessions; cannot create or run anything. With `WorkspaceFileSystemId` it may also invoke the runtimes (see "A shared workspace") |
+| Workspace mount role `<stack>-workspace-mount` (optional, with `WorkspaceFileSystemId`) | What a box mounts a shared workspace with. Mount and write through any access point of the one file system, never its root; agentbox narrows every session to one access point |
 | Pod role `<stack>-pod` (IRSA) | The backend pod's own identity. In `web_identity` mode it can only sign; it cannot call AgentCore, so a code path that forgets the caller's identity fails instead of acting as the service |
 | S3 bucket (optional) | Browser recordings and file exports. Private, KMS-encrypted, TLS only, with expiry |
 
@@ -87,6 +88,7 @@ The stack outputs map one to one onto chart values:
 | `CredentialMode` | `agentbox.config.aws.credential_mode` |
 | `DataPlaneRoleArn` | `agentbox.config.aws.data_plane_role_arn` |
 | `MaintenanceRoleArn` | `agentbox.config.aws.maintenance_role_arn` |
+| `WorkspaceMountRoleArn` | `workspace.mount_role_arn` of each environment with a workspace |
 | `RelayIssuer` | none: it must equal `<public URL>/relay`, which agentbox derives |
 | `BucketName` | none yet: configure it on the AgentCore browser resource for recordings |
 
@@ -106,6 +108,102 @@ Authorization Reference for Amazon Bedrock AgentCore. Pass your runtimes as the 
 `RuntimeArns` (comma separated): the roles are then limited to those runtimes and their
 endpoints (`<runtime ARN>/runtime-endpoint/*`), a form that worked for create, command and stop
 on 2026-12-16. Narrow every other `*` to the interpreters, browsers and harnesses you register.
+
+## A shared workspace
+
+Only for environments whose boxes mount a shared project directory
+([`../docs/usage.md`](../docs/usage.md), "A shared workspace"). Skip it otherwise.
+
+You bring: an EFS file system in the stack's account and region, one access point per project
+(created by the product that signs the grants), and a Runtime v2 whose image has `boxd-init`
+(`images/base` 0.7.0 or later). The runtime stays in public network mode; the mount goes
+through EFS Endpoints on port 443, so the file system needs no mount target for it. The
+runtime's execution role needs nothing for EFS: a box mounts with the credentials agentbox
+hands it.
+
+Set the stack parameter `WorkspaceFileSystemId`. It adds two things:
+
+1. **The mount role.** agentbox assumes it once per box and again at half of the credentials'
+   life, in the background, so the trust is the same as the maintenance role's: the relay
+   subject `background` (`web_identity`) or the pod role with a source identity `ws_*`
+   (`assume_role`). Every session carries a session policy for one access point.
+
+   Trust policy (`web_identity`):
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Principal": {"Federated": "arn:aws:iam::<account>:oidc-provider/<PublicHost>/relay"},
+       "Action": ["sts:AssumeRoleWithWebIdentity", "sts:SetSourceIdentity"],
+       "Condition": {"StringEquals": {
+         "<PublicHost>/relay:aud": "sts.amazonaws.com",
+         "<PublicHost>/relay:sub": "background"
+       }}
+     }]
+   }
+   ```
+
+   Trust policy (`assume_role`; the pod role also gets `sts:AssumeRole` and
+   `sts:SetSourceIdentity` on this role):
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Principal": {"AWS": "arn:aws:iam::<account>:role/<stack>-pod"},
+       "Action": ["sts:AssumeRole", "sts:SetSourceIdentity"],
+       "Condition": {"StringLike": {"sts:SourceIdentity": "ws_*"}}
+     }]
+   }
+   ```
+
+   Permissions (the role holds nothing else, because its credentials go into a box):
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Sid": "MountSession",
+         "Effect": "Allow",
+         "Action": "elasticfilesystem:CreateMountSession",
+         "Resource": "arn:aws:elasticfilesystem:<region>:<account>:file-system/<fs-id>"
+       },
+       {
+         "Sid": "ClientThroughAnAccessPointOnly",
+         "Effect": "Allow",
+         "Action": [
+           "elasticfilesystem:ClientMount", "elasticfilesystem:ClientWrite",
+           "elasticfilesystem-endpoint:ClientMount", "elasticfilesystem-endpoint:ClientWrite"
+         ],
+         "Resource": "arn:aws:elasticfilesystem:<region>:<account>:file-system/<fs-id>",
+         "Condition": {"ArnLike": {
+           "elasticfilesystem:AccessPointArn": "arn:aws:elasticfilesystem:<region>:<account>:access-point/*"
+         }}
+       }
+     ]
+   }
+   ```
+
+   The session policy agentbox adds is the same document with `ArnEquals` and the one access
+   point of the grant. `CreateMountSession` carries no access point (measured), so it has no
+   condition; it gives no access to files by itself.
+
+2. **`bedrock-agentcore:InvokeAgentRuntime` for the maintenance role**, on the same runtimes
+   it may stop. Replacing a box's credentials and flushing it before it stops are invocations
+   made in the background. Inside the box only `boxd-init` answers them, and only with the
+   box's own key. This is why a workspace needs `runtime.auth: iam`.
+
+If the file system has a resource policy, it must allow the mount role the same actions.
+In `assume_role` mode (and `ambient`) a session lasts one hour at most, so keep
+`credential_duration` at its default.
+
+Not verified: the mount role created by the stack (the template passes `cfn-lint`; the live
+tests used a role made by hand with the same permissions, assumed with `sts:AssumeRole`), and
+the `web_identity` path to the mount role.
 
 ## Rotating the relay key
 
