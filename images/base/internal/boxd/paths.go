@@ -155,7 +155,7 @@ func openExtraRoots(names []string, workspace string) ([]extraRoot, error) {
 func (d *Daemon) locate(path string) (root *os.Root, rel string, extra bool, err error) {
 	rel, err = d.rel(path)
 	if err == nil {
-		return d.root, rel, false, nil
+		return d.ws(), rel, false, nil
 	}
 
 	if strings.ContainsRune(path, 0) || !filepath.IsAbs(path) {
@@ -189,7 +189,7 @@ func (d *Daemon) workdir(path string) (string, error) {
 		return "", err
 	}
 
-	st, err := d.root.Stat(rel)
+	st, err := d.ws().Stat(rel)
 	if err != nil {
 		return "", err
 	}

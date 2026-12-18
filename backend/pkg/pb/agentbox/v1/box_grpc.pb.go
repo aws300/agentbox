@@ -40,7 +40,10 @@ const (
 //
 // BoxService runs code and commands in an isolated box. The backend of a box (AgentCore Code
 // Interpreter or AgentCore Runtime v2), its image, network mode and size are properties of an
-// admin-defined environment; a request selects an environment by name and nothing else.
+// admin-defined environment; a request selects an environment by name and nothing else. The one
+// exception is CreateBoxRequest.workspace_grant: a short-lived grant signed by a product the
+// environment's configuration trusts, which names the one file system access point the box
+// mounts. It selects no backend, image, network or size, and it names nobody.
 //
 // Identity: the caller is the principal of the verified access token. No message carries a
 // user, organisation or tenant field, and no response echoes token claims. A box that does
@@ -48,14 +51,27 @@ const (
 type BoxServiceClient interface {
 	// CreateBox creates a box. With a name, a retry by the same principal with the same
 	// parameters returns the same box; the same name with other parameters, or a name still
-	// retained after a stop, is ALREADY_EXISTS. Over quota is RESOURCE_EXHAUSTED. A creation
-	// whose downstream result is not known yet is UNAVAILABLE and may be retried as is.
+	// retained after a stop (a box that is stopping included), is ALREADY_EXISTS. Over quota is
+	// RESOURCE_EXHAUSTED. A creation whose downstream result is not known yet is UNAVAILABLE and
+	// may be retried as is.
+	//
+	// With workspace_grant the box mounts the access point the grant names, or is not created.
+	// A refusal carries one of these words at the start of its message: workspace_not_enabled
+	// (FAILED_PRECONDITION: the environment has no workspace), workspace_grant_invalid
+	// (INVALID_ARGUMENT), workspace_grant_audience, workspace_grant_expired,
+	// workspace_grant_binding, workspace_grant_scope, workspace_grant_replayed
+	// (PERMISSION_DENIED), workspace_grant_keys (UNAVAILABLE), workspace_grant_mismatch
+	// (FAILED_PRECONDITION: the box of that name exists with another workspace or with none),
+	// workspace_mount_failed (UNAVAILABLE: the box could not mount; nothing is left behind).
 	CreateBox(ctx context.Context, in *CreateBoxRequest, opts ...grpc.CallOption) (*CreateBoxResponse, error)
 	// GetBox returns one of the caller's boxes.
 	GetBox(ctx context.Context, in *GetBoxRequest, opts ...grpc.CallOption) (*GetBoxResponse, error)
 	// ListBoxes lists the caller's boxes that are not stopped.
 	ListBoxes(ctx context.Context, in *ListBoxesRequest, opts ...grpc.CallOption) (*ListBoxesResponse, error)
-	// StopBox ends the box and its downstream session. Stopping a stopped box succeeds.
+	// StopBox ends the box and its downstream session. Stopping a stopped box succeeds. A box
+	// with a mounted workspace is answered at once in BOX_STATE_STOPPING: its writes are flushed
+	// to the file system first, then its session is ended, in the background. Until then it
+	// takes no new work and still counts against the quota.
 	StopBox(ctx context.Context, in *StopBoxRequest, opts ...grpc.CallOption) (*StopBoxResponse, error)
 	// ExecuteCode runs Python, JavaScript or TypeScript in the box's stateful interpreter.
 	// Only environments backed by Code Interpreter support it; others answer
@@ -269,7 +285,10 @@ type BoxService_ShellClient = grpc.BidiStreamingClient[ShellRequest, ShellRespon
 //
 // BoxService runs code and commands in an isolated box. The backend of a box (AgentCore Code
 // Interpreter or AgentCore Runtime v2), its image, network mode and size are properties of an
-// admin-defined environment; a request selects an environment by name and nothing else.
+// admin-defined environment; a request selects an environment by name and nothing else. The one
+// exception is CreateBoxRequest.workspace_grant: a short-lived grant signed by a product the
+// environment's configuration trusts, which names the one file system access point the box
+// mounts. It selects no backend, image, network or size, and it names nobody.
 //
 // Identity: the caller is the principal of the verified access token. No message carries a
 // user, organisation or tenant field, and no response echoes token claims. A box that does
@@ -277,14 +296,27 @@ type BoxService_ShellClient = grpc.BidiStreamingClient[ShellRequest, ShellRespon
 type BoxServiceServer interface {
 	// CreateBox creates a box. With a name, a retry by the same principal with the same
 	// parameters returns the same box; the same name with other parameters, or a name still
-	// retained after a stop, is ALREADY_EXISTS. Over quota is RESOURCE_EXHAUSTED. A creation
-	// whose downstream result is not known yet is UNAVAILABLE and may be retried as is.
+	// retained after a stop (a box that is stopping included), is ALREADY_EXISTS. Over quota is
+	// RESOURCE_EXHAUSTED. A creation whose downstream result is not known yet is UNAVAILABLE and
+	// may be retried as is.
+	//
+	// With workspace_grant the box mounts the access point the grant names, or is not created.
+	// A refusal carries one of these words at the start of its message: workspace_not_enabled
+	// (FAILED_PRECONDITION: the environment has no workspace), workspace_grant_invalid
+	// (INVALID_ARGUMENT), workspace_grant_audience, workspace_grant_expired,
+	// workspace_grant_binding, workspace_grant_scope, workspace_grant_replayed
+	// (PERMISSION_DENIED), workspace_grant_keys (UNAVAILABLE), workspace_grant_mismatch
+	// (FAILED_PRECONDITION: the box of that name exists with another workspace or with none),
+	// workspace_mount_failed (UNAVAILABLE: the box could not mount; nothing is left behind).
 	CreateBox(context.Context, *CreateBoxRequest) (*CreateBoxResponse, error)
 	// GetBox returns one of the caller's boxes.
 	GetBox(context.Context, *GetBoxRequest) (*GetBoxResponse, error)
 	// ListBoxes lists the caller's boxes that are not stopped.
 	ListBoxes(context.Context, *ListBoxesRequest) (*ListBoxesResponse, error)
-	// StopBox ends the box and its downstream session. Stopping a stopped box succeeds.
+	// StopBox ends the box and its downstream session. Stopping a stopped box succeeds. A box
+	// with a mounted workspace is answered at once in BOX_STATE_STOPPING: its writes are flushed
+	// to the file system first, then its session is ended, in the background. Until then it
+	// takes no new work and still counts against the quota.
 	StopBox(context.Context, *StopBoxRequest) (*StopBoxResponse, error)
 	// ExecuteCode runs Python, JavaScript or TypeScript in the box's stateful interpreter.
 	// Only environments backed by Code Interpreter support it; others answer

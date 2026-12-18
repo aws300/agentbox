@@ -27,8 +27,12 @@ const (
 
 // Reaper is the background half of the box lifecycle. It stops boxes that
 // are expired or idle, finishes stops that a replica left half done,
-// reconciles creations whose result nobody learned, and purges stopped
-// records whose name retention is over.
+// reconciles creations whose result nobody learned, purges stopped records
+// whose name retention is over, and replaces the credentials of mounted
+// workspaces before they expire (workspace.go). A box with a mounted
+// workspace is not stopped here but handed to the background step that
+// flushes it first (finish.go); the reaper comes back to it until it is
+// stopped, which is how that step survives the replica that started it.
 //
 // It never creates anything and never re-sends a creation. It acts with the
 // maintenance credentials, which can only look sessions up and stop them, and
@@ -177,6 +181,12 @@ func (r *Reaper) reap(ctx context.Context, rec *core.Record) error {
 	case core.StateReady:
 		reason := over(rec, now)
 		if reason == "" {
+			if refreshDue(rec, now) {
+				// Not over: woken to replace the credentials of its
+				// mounted workspace.
+				return s.refresh(ctx, rec)
+			}
+
 			// Touched since the store reported it.
 			return nil
 		}

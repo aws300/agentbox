@@ -5,6 +5,7 @@ package coretest
 
 import (
 	"context"
+	"strconv"
 	"sync"
 	"time"
 
@@ -122,6 +123,13 @@ type AWS struct {
 	Cfg   aws.Config
 	Err   error
 	Calls int
+
+	// Mounts are the calls of Workspace; MountErr fails them.
+	Mounts   []core.WorkspaceMount
+	MountErr error
+	// MountClock, when set, is the clock the expiry of the credentials is
+	// counted from.
+	MountClock func() time.Time
 }
 
 // Config implements core.AWSSessions.
@@ -140,6 +148,41 @@ func (a *AWS) Config(_ context.Context, p *core.Principal) (aws.Config, error) {
 
 // Maintenance implements core.AWSSessions.
 func (a *AWS) Maintenance(context.Context, string) (aws.Config, error) { return a.Cfg, a.Err }
+
+// Workspace implements core.AWSSessions with credentials that have the form
+// of real ones and are recognisable in a log: every part contains
+// "SECRETSECRET".
+func (a *AWS) Workspace(_ context.Context, _ string, m core.WorkspaceMount) (aws.Credentials, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	if a.MountErr != nil {
+		return aws.Credentials{}, a.MountErr
+	}
+
+	a.Mounts = append(a.Mounts, m)
+
+	now := time.Now()
+	if a.MountClock != nil {
+		now = a.MountClock()
+	}
+
+	return aws.Credentials{
+		AccessKeyID:     "ASIASECRETSECRET0000",
+		SecretAccessKey: "SECRETSECRETSECRETSECRETSECRETSECRETSECR",
+		SessionToken:    "SECRETSECRETSECRETSECRETSECRETSECRETSECRETSECRETSECRET" + strconv.Itoa(len(a.Mounts)),
+		CanExpire:       true,
+		Expires:         now.Add(m.Duration),
+	}, nil
+}
+
+// MountCalls returns how often Workspace was called.
+func (a *AWS) MountCalls() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	return len(a.Mounts)
+}
 
 // SourceIdentity implements core.AWSSessions.
 func (a *AWS) SourceIdentity(p *core.Principal) string { return "src-" + p.OwnerKey }

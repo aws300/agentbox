@@ -290,6 +290,7 @@ func (v *Verifier) Verify(ctx context.Context, rawToken string) (*core.Principal
 	}
 
 	p.ExpiresAt = exp
+	p.TokenHash = TokenHash(rawToken)
 
 	if jti, _ := c["jti"].(string); jti != "" {
 		p.TokenID = TokenID(p.Issuer, jti)

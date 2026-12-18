@@ -146,4 +146,7 @@ ENV BOXD_EXTRA_FILE_ROOTS=/tmp
 
 # DISPLAY is not set, so commands stay headless unless they ask for the
 # desktop: a program that wants it is started with DISPLAY=:0 (README.md).
-USER box
+#
+# The image starts as root for boxd-init alone (../base/README.md, "A mounted
+# workspace"); boxd and everything of the desktop run as the user box.
+USER root

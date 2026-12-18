@@ -142,7 +142,7 @@ func shellStart(boxID string, cols, rows uint32) *agentboxv1.ShellRequest {
 	}}}
 }
 
-func wantWord(t *testing.T, err error, code codes.Code, word string) {
+func wantStatusWord(t *testing.T, err error, code codes.Code, word string) {
 	t.Helper()
 
 	st, _ := status.FromError(err)
@@ -243,24 +243,24 @@ func TestStreamFirstMessage(t *testing.T) {
 
 	// No message at all.
 	c := newClient[agentboxv1.ShellRequest, agentboxv1.ShellResponse]()
-	wantWord(t, h.shell(context.Background(), c.recv, c.send), codes.DeadlineExceeded, "first_message_timeout")
+	wantStatusWord(t, h.shell(context.Background(), c.recv, c.send), codes.DeadlineExceeded, "first_message_timeout")
 
 	// Something else than start.
 	c = newClient[agentboxv1.ShellRequest, agentboxv1.ShellResponse]()
 	c.in <- &agentboxv1.ShellRequest{Input: &agentboxv1.ShellRequest_Data{Data: []byte("x")}}
-	wantWord(t, h.shell(context.Background(), c.recv, c.send), codes.InvalidArgument, "the first message must be start")
+	wantStatusWord(t, h.shell(context.Background(), c.recv, c.send), codes.InvalidArgument, "the first message must be start")
 
 	// The refusal of the box API is the status of the call.
 	c = newClient[agentboxv1.ShellRequest, agentboxv1.ShellResponse]()
 	c.in <- shellStart("b1", 0, 0)
-	wantWord(t, h.shell(context.Background(), c.recv, c.send), codes.FailedPrecondition, "environment")
+	wantStatusWord(t, h.shell(context.Background(), c.recv, c.send), codes.FailedPrecondition, "environment")
 
 	// A caller that has left.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
 	c = newClient[agentboxv1.ShellRequest, agentboxv1.ShellResponse]()
-	wantWord(t, h.shell(ctx, c.recv, c.send), codes.Canceled, "")
+	wantStatusWord(t, h.shell(ctx, c.recv, c.send), codes.Canceled, "")
 }
 
 // A caller that stops reading is cut off: the handler returns, the shell is
@@ -281,7 +281,7 @@ func TestShellStreamSlowReader(t *testing.T) {
 
 	begin := time.Now()
 	err := h.shell(context.Background(), c.recv, c.send)
-	wantWord(t, err, codes.Aborted, "slow_reader")
+	wantStatusWord(t, err, codes.Aborted, "slow_reader")
 
 	if took := time.Since(begin); took < lim.stall || took > 20*lim.stall {
 		t.Errorf("the stream was cut after %s, stall is %s", took, lim.stall)
@@ -364,7 +364,7 @@ func TestShellStreamMaxAge(t *testing.T) {
 	c := newClient[agentboxv1.ShellRequest, agentboxv1.ShellResponse]()
 	c.in <- shellStart("b1", 0, 0)
 
-	wantWord(t, h.shell(context.Background(), c.recv, c.send), codes.DeadlineExceeded, "max_stream_age")
+	wantStatusWord(t, h.shell(context.Background(), c.recv, c.send), codes.DeadlineExceeded, "max_stream_age")
 	<-sh.closed
 }
 
@@ -468,7 +468,7 @@ func TestExecuteCommandStream(t *testing.T) {
 	c := newClient[agentboxv1.ExecuteCommandStreamRequest, agentboxv1.ExecuteCommandStreamResponse]()
 	c.in <- execStart("b1", "cat")
 	c.in <- execStart("b1", "cat")
-	wantWord(t, h.executeCommandStream(context.Background(), c.recv, c.send), codes.InvalidArgument, "start is the first")
+	wantStatusWord(t, h.executeCommandStream(context.Background(), c.recv, c.send), codes.InvalidArgument, "start is the first")
 }
 
 // A command whose output is not read is ended.
@@ -495,7 +495,7 @@ func TestExecuteCommandStreamSlowReader(t *testing.T) {
 	c.stalled.Store(true)
 	c.in <- execStart("b1", "yes")
 
-	wantWord(t, h.executeCommandStream(context.Background(), c.recv, c.send), codes.Aborted, "slow_reader")
+	wantStatusWord(t, h.executeCommandStream(context.Background(), c.recv, c.send), codes.Aborted, "slow_reader")
 	<-ended
 
 	if n := emitted.Load(); n > int64(testLimits().queue)+3 {
@@ -515,7 +515,7 @@ func TestStdinNotSupported(t *testing.T) {
 	c := newClient[agentboxv1.ExecuteCommandStreamRequest, agentboxv1.ExecuteCommandStreamResponse]()
 	c.in <- execStart(b.ID, "cat")
 
-	wantWord(t, h.executeCommandStream(f.ctx("a"), c.recv, c.send), codes.FailedPrecondition, "stdin_not_supported")
+	wantStatusWord(t, h.executeCommandStream(f.ctx("a"), c.recv, c.send), codes.FailedPrecondition, "stdin_not_supported")
 
 	if got := boxToProto(b).GetCapabilities().GetStdin(); got {
 		t.Error("the code environment reports stdin")

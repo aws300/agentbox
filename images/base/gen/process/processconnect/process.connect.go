@@ -7,6 +7,7 @@ package processconnect
 import (
 	connect "connectrpc.com/connect/v2"
 	context "context"
+	errors "errors"
 	process "github.com/aws300/agentbox/images/base/gen/process"
 	sync "sync"
 )
@@ -179,16 +180,21 @@ func (s ProcessStreamInputClientStream) Send(req *process.StreamInputRequest) er
 }
 
 // CloseAndReceive closes the request side of the stream and returns the single response message. It
-// reads the stream to completion to release its resources.
-func (s ProcessStreamInputClientStream) CloseAndReceive() (*process.StreamInputResponse, error) {
+// closes the stream before returning.
+func (s ProcessStreamInputClientStream) CloseAndReceive() (res *process.StreamInputResponse, err error) {
+	defer func() {
+		if closeErr := s.stream.Close(); closeErr != nil && !errors.Is(err, closeErr) {
+			res, err = nil, errors.Join(err, closeErr)
+		}
+	}()
 	if err := s.stream.CloseSend(); err != nil {
 		return nil, err
 	}
-	var res process.StreamInputResponse
-	if err := s.stream.Receive(&res); err != nil {
+	var msg process.StreamInputResponse
+	if err := s.stream.Receive(&msg); err != nil {
 		return nil, err
 	}
-	return &res, nil
+	return &msg, nil
 }
 
 // ProcessHandler is an implementation of the process.Process service.

@@ -3,6 +3,7 @@ package box
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/aws300/agentbox/backend/internal/config"
@@ -66,20 +67,53 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*Box, error) {
 		}
 	}
 
+	// The grant, after authentication and authorization and before anything
+	// is reserved. It adds the access point to mount and nothing else.
+	var grant *core.WorkspaceGrant
+
+	if req.WorkspaceGrant != "" {
+		grant, err = s.verifyGrant(ctx, p, env, be, req.WorkspaceGrant)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	now := s.now()
 	rec := newRecord(p, env, req, now, s.createWindow)
+
+	if grant != nil {
+		withWorkspace(rec, env, grant)
+	}
+
 	be.Prepare(env, rec)
 
 	// Two rounds: the second one is for a name whose retention has ended but
 	// which the reaper has not purged yet.
 	for range 2 {
+		// A grant makes one box: it is used up before the reservation and
+		// given back when the reservation made nothing new.
+		if grant != nil {
+			err = s.grants.Consume(ctx, grant)
+			if err != nil {
+				return nil, asCoreError(err)
+			}
+		}
+
 		existing, created, rerr := s.store.Reserve(ctx, rec, s.cfg.Quotas.MaxBoxes)
 		if rerr != nil {
+			if grant != nil {
+				s.grants.Restore(context.WithoutCancel(ctx), grant)
+			}
+
 			return nil, storeErr(rerr)
 		}
 
 		if created {
 			return s.await(ctx, p, env, be, existing)
+		}
+
+		if grant != nil {
+			s.grants.Restore(context.WithoutCancel(ctx), grant)
 		}
 
 		if existing.State == core.StateStopped && now.After(existing.RetainUntil) {
@@ -93,6 +127,14 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*Box, error) {
 
 		if existing.ParamsHash != rec.ParamsHash {
 			return nil, core.Conflict("a box named %q already exists with other parameters", req.Name)
+		}
+
+		// The box of that name is returned with the workspace it has. A
+		// grant for another access point, or for a box that has none, is
+		// refused: it is never silently dropped.
+		if grant != nil && existing.Meta[metaWSAccessPoint] != grant.AccessPointARN &&
+			existing.State != core.StateStopping && existing.State != core.StateStopped {
+			return nil, mismatch(req.Name)
 		}
 
 		return s.await(ctx, p, env, be, existing)
@@ -266,13 +308,35 @@ func (s *Service) drive(
 	}
 
 	sess := Session{AWS: awsCfg, Env: env, Record: rec, Principal: p, Vars: varsOf(rec)}
+	timeout, step := s.startTimeout, "start"
 
-	sctx, cancel := context.WithTimeout(wctx, s.startTimeout)
+	if HasWorkspace(rec) {
+		// The credentials of the one access point, for the box alone.
+		sess.Workspace, err = s.mount(ctx, env, rec)
+		if err != nil {
+			if first {
+				s.forget(wctx, rec)
+
+				return nil, mountFailure("workspace_credentials", err)
+			}
+
+			return nil, core.Unavailable("box creation result is not known yet; retry with the same name",
+				5*time.Second, err)
+		}
+
+		timeout, step = s.mountStartTimeout, "start: workspace "+accessPointID(rec.Meta[metaWSAccessPoint])
+	}
+
+	sctx, cancel := context.WithTimeout(wctx, timeout)
 	sctx, trace := WithCallTrace(sctx)
 	err = be.Start(sctx, sess)
 
 	cancel()
-	s.auditStep(ctx, p, rec, core.ActionBoxCreate, "start", trace, err)
+	s.auditStep(ctx, p, rec, core.ActionBoxCreate, step, trace, err)
+
+	if merr, is := errors.AsType[*MountError](err); is {
+		return nil, s.mountFailed(wctx, p, sess, be, merr, holder)
+	}
 
 	if err != nil {
 		return nil, s.startFailed(wctx, rec, first, err)
@@ -392,6 +456,10 @@ func (s *Service) commitReady(ctx context.Context, p *core.Principal, sess Sessi
 		// Delivered by Start; nothing needs them any more.
 		dropVars(rec)
 
+		if sess.Workspace != nil {
+			s.delivered(rec, sess.Workspace.Credentials.Expires)
+		}
+
 		err := s.store.Update(ctx, rec)
 		if err == nil {
 			return s.view(rec), nil
@@ -508,7 +576,7 @@ func (s *Service) shutdown(
 	defer cancel()
 
 	// 1. Refuse new work first.
-	rec, err := s.markStopping(ctx, rec)
+	rec, err := s.markStopping(ctx, rec, reason)
 	if err != nil || rec.State == core.StateStopped {
 		return rec, err
 	}
@@ -543,6 +611,15 @@ func (s *Service) shutdown(
 		rec = cur
 	}
 
+	// 2a. A box with a mounted workspace is flushed first, in the
+	// background (finish.go), which then comes back here. The caller is
+	// answered now, with the box stopping.
+	if flushPending(rec) {
+		s.finishLater(rec)
+
+		return rec, nil
+	}
+
 	// 3. End the downstream session.
 	err = s.stopDownstream(ctx, rec, p, reason)
 	if err != nil {
@@ -562,13 +639,22 @@ func (s *Service) shutdown(
 
 // markStopping moves a creating or ready record to stopping. A record that
 // is already stopping or stopped is returned as it is.
-func (s *Service) markStopping(ctx context.Context, rec *core.Record) (*core.Record, error) {
+//
+// For a box with a mounted workspace the same write records why it is
+// stopped and until when its flush is waited for, so that the wait is one
+// wait however many replicas take the step up.
+func (s *Service) markStopping(ctx context.Context, rec *core.Record, reason string) (*core.Record, error) {
 	for i := 0; rec.State == core.StateCreating || rec.State == core.StateReady; i++ {
 		if rec.State == core.StateCreating {
 			setMeta(rec, metaInterrupted, "1")
+		} else if mounted(rec) {
+			by := s.now().Add(s.flushWait(rec.Environment) + flushSlack)
+			setMeta(rec, metaWSFlushBy, by.UTC().Format(time.RFC3339Nano))
+			rec.Meta[metaStopReason] = reason
 		}
 
 		rec.State = core.StateStopping
+		rec.WakeAt = time.Time{}
 
 		err := s.store.Update(ctx, rec)
 		if err == nil {

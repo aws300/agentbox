@@ -33,14 +33,36 @@ func main() {
 
 	flag.Parse()
 
+	// Started by boxd-init (process 1, root) boxd holds a socket to it, over
+	// which the mount of a workspace is asked for.
+	initc, err := boxd.InitFromEnv()
+	if err != nil {
+		log.Fatalf("boxd: %v", err)
+	}
+
+	if initc != nil {
+		err = boxd.Harden()
+		if err != nil {
+			log.Fatalf("boxd: %v", err)
+		}
+	}
+
 	d, err := boxd.New(boxd.Config{
-		Root: *root, ExtraRoots: filepath.SplitList(*extra), Shell: *shell, Warmup: *warmup, Logf: log.Printf,
+		Root: *root, ExtraRoots: filepath.SplitList(*extra), Shell: *shell, Warmup: *warmup, Init: initc, Logf: log.Printf,
 	})
 	if err != nil {
 		log.Fatalf("boxd: %v", err)
 	}
 
-	// boxd is process 1 of the container and inherits every orphan.
+	// As process 1 boxd inherits every orphan of the container. Under
+	// boxd-init it asks for the orphans of its own descendants instead.
+	if os.Getpid() != 1 {
+		err = boxd.AdoptOrphans()
+		if err != nil {
+			log.Fatalf("boxd: %v", err)
+		}
+	}
+
 	boxd.StartReaper()
 
 	// Both listeners bind every interface because AgentCore reaches the

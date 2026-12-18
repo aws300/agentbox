@@ -139,6 +139,13 @@ quota and costs money.
   heartbeat arrives: 90 seconds without one and control returns to the agent (audit reason
   `control_returned_view_gone`), whose next CDP connection resumes automation; from then the
   idle timeout runs as usual. Nothing extends the lifetime.
+- **A box with a mounted workspace is flushed before it stops.** `StopBox` answers at once
+  with the box `stopping`; in the background agentbox asks the box to stop its processes,
+  write everything out and unmount, and only then ends the session. Until that is done (up to
+  `workspace.flush_timeout`, 120 s by default) the box takes no commands, still counts against
+  the quota, and its name is still taken. The same happens when agentbox stops the box as
+  idle or at the end of its life. See "A shared workspace" below for what this does and does
+  not save.
 - **A2A** has no call that ends a context. `tasks/cancel` stops the running task and keeps the
   context; to end the context, call `EndConversation` with the `contextId`.
 
@@ -257,6 +264,94 @@ Operating notes:
 - **The pod role can only sign with KMS.** AgentCore is called with a role session obtained per
   caller. `credential_mode: ambient` bypasses this and is for local development only.
 - **Health**: `/healthz` is liveness, `/readyz` follows the state store.
+
+### A shared workspace
+
+A box normally has a disk of its own. An environment can instead let a **caller product** (an
+agent platform that already knows which project a conversation belongs to) put one project
+directory at `/workspace`: an Amazon EFS access point, mounted read-write, shared at once with
+every other box and pod that mounts the same access point. Off by default.
+
+How it works, in order:
+
+1. The caller product signs a **workspace grant**: a JWT (ES256, at most 5 minutes, single
+   use) that names the file system and one access point and carries the SHA-256 of the access
+   token it will send with the request (`ath`), so nobody else can present it.
+2. It calls `CreateBox` with `workspace_grant` set (Connect, gRPC or REST; the MCP tools and
+   the E2B layer have no such field). agentbox verifies the grant against the environment's
+   `workspace` configuration.
+3. agentbox assumes the environment's mount role with a session policy for that one access
+   point, and hands the credentials to the box's first initialisation, which mounts it. The
+   user of the box has no privilege, cannot read the credentials and cannot remount.
+4. The answer has `box.workspace` (`type: efs`, `mount_path: /workspace`, `mode: rw`). **A box
+   is mounted only if that field says so**; a box created without a grant, or whose answer
+   has no `workspace`, has a local `/workspace`.
+5. agentbox replaces the credentials at half of their life for as long as the box lives, and
+   flushes the box before stopping it.
+
+Configuration, per environment (`backend: runtime`, `runtime.daemon: boxd`,
+`runtime.auth: iam`, an image with `boxd-init`, i.e. `images/base` 0.7.0 or later):
+
+| Key under `workspace` | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | Accept grants in this environment |
+| `file_system_id` | | The EFS file system. A grant for any other is refused |
+| `region`, `account_id` | `aws.region`, the mount role's account | Where the file system is |
+| `mount_role_arn` | | The role whose sessions boxes mount with ([`../deploy/README.md`](../deploy/README.md)) |
+| `grant_issuers[]` | | Who may sign: `issuer`, `jwks_uri` (https), `audience` (what the product puts in `aud`) |
+| `grant_max_lifetime` | `300s` | Longest `exp - iat` accepted (at most 300 s) |
+| `grant_skew` | `30s` | Clock difference tolerated |
+| `credential_duration` | `1h` | Life of the mount credentials (15 m to 12 h; 1 h at most unless `credential_mode: web_identity`). Replaced at half of it |
+| `flush_timeout` | `120s` | How long a stopping box may take to write out (at most 300 s) |
+| `runtime_idle_timeout`, `runtime_max_lifetime` | `15m`, `8h` | What the runtime is registered with. agentbox stops a mounted box 2 minutes before the first, and 2 minutes plus `flush_timeout` before the second, because the runtime's own stop flushes nothing |
+
+What the caller is told when it does not work. The word is the start of the error message;
+the caller must not get these as `unauthenticated`, `already_exists`, `resource_exhausted` or
+`not_found`, and never does:
+
+| Word | Code | When |
+|---|---|---|
+| `workspace_not_enabled` | `failed_precondition` | The environment has no workspace. Create the box without a grant |
+| `workspace_grant_invalid` | `invalid_argument` | Not a JWS, not ES256, a missing or malformed claim, a bad signature |
+| `workspace_grant_audience` | `permission_denied` | Issuer or audience not configured for the environment |
+| `workspace_grant_expired` | `permission_denied` | Expired, not yet valid, or valid for too long |
+| `workspace_grant_binding` | `permission_denied` | `ath` is not the hash of this request's access token |
+| `workspace_grant_scope` | `permission_denied` | Another file system, account, region, mount path, type or mode than the environment's |
+| `workspace_grant_replayed` | `permission_denied` | The grant was already used |
+| `workspace_grant_keys` | `unavailable` | The issuer's key set cannot be fetched. Retry |
+| `workspace_grant_mismatch` | `failed_precondition` | The name belongs to a box with another workspace, or with none |
+| `workspace_mount_failed` | `unavailable` | The box could not mount. The session was stopped; nothing is left and the name is free |
+
+Creating by name again:
+
+| The name belongs to | Request | Answer |
+|---|---|---|
+| A ready box mounted on the same access point | A new grant for it, or no grant | That box, with its real `workspace` |
+| A ready box without a workspace | No grant | That box, without `workspace` |
+| A ready box | A grant for another access point, or a grant when the box has none | `workspace_grant_mismatch` |
+| A box that is stopping or stopped (name retained for 10 minutes) | Anything | `already_exists`, as for every box. Use a new name |
+
+What is and is not saved when a mounted box ends:
+
+- **Saved: everything a program had handed to the kernel** (a `write()` that returned) before
+  its process was stopped, whether or not it called `fsync`. The box's processes get `SIGTERM`,
+  three seconds, then `SIGKILL`; then the file system is synced and unmounted.
+- **Not saved:** what a program still held in its own buffers and did not write within those
+  three seconds; and anything at all if the flush does not finish within `flush_timeout`, or
+  if the box dies by itself (the runtime crashes, or the runtime's own limits end the session
+  because they are configured lower than `runtime_idle_timeout` / `runtime_max_lifetime`
+  say). A flush that did not finish is logged as `box: workspace flush did not finish` and
+  audited as `workspace_flush: workspace_flush_timeout`.
+- Measured figures are in [`architecture.zh.md`](architecture.zh.md) §12, item 26.
+
+Things to know:
+
+- Logs and audit records name the access point id and the outcome. They never hold a grant,
+  credentials, or the box's refresh key.
+- Credentials that could not be replaced are logged (`box: workspace credentials not
+  replaced`, then `... have expired and cannot be replaced`) and retried with a back-off. The
+  box is not stopped for it; its mount fails when its connection is next rebuilt.
+- There are no metrics for this yet beyond those log lines and audit records.
 
 ## Limits of this version
 

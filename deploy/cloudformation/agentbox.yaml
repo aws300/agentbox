@@ -25,6 +25,8 @@ Metadata:
         Parameters: [PublicHost, CredentialMode, CreateRelayOidcProvider, ExistingRelayOidcProviderArn, RelayOidcThumbprint]
       - Label: {default: AgentCore resources}
         Parameters: [RuntimeArns]
+      - Label: {default: Shared workspace (optional)}
+        Parameters: [WorkspaceFileSystemId]
       - Label: {default: EKS (IRSA)}
         Parameters: [EksOidcProviderUrl, Namespace, ServiceAccountName]
       - Label: {default: Signing key}
@@ -73,6 +75,16 @@ Parameters:
       separated, e.g. arn:aws:bedrock-agentcore:us-west-2:111122223333:runtime/agentbox_base-abc123.
       The roles may then invoke and stop sessions of exactly these runtimes and their endpoints.
       Empty: every runtime of the account (runtime/*); name them once you have them.
+  WorkspaceFileSystemId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^(fs-[0-9a-f]{8,40})?$"
+    Description: >-
+      Only for environments with a shared workspace (agentbox.config.environments[].workspace):
+      the EFS file system, in this account and region, whose access points boxes mount. The
+      stack then creates the mount role (output WorkspaceMountRoleArn) and lets the maintenance
+      role invoke the runtimes, which is how agentbox replaces a box's credentials and flushes
+      it before it stops. Empty: neither.
   EksOidcProviderUrl:
     Type: String
     Description: >-
@@ -139,6 +151,9 @@ Conditions:
     - !Condition AssumeRoleMode
     - !And [!Condition WebIdentityMode, !Condition HasProvider]
   WebIdentityRoles: !And [!Condition WebIdentityMode, !Condition HasProvider]
+  HasWorkspace: !Not [!Equals [!Ref WorkspaceFileSystemId, ""]]
+  CreateWorkspaceRole: !And [!Condition CreateRoles, !Condition HasWorkspace]
+  AssumeWorkspaceRole: !And [!Condition AssumeRoleMode, !Condition HasWorkspace]
   HasRuntimeArns: !Not [!Equals [!Join ["", !Ref RuntimeArns], ""]]
   HasAdditionalSigningKeys: !Not [!Equals [!Join ["", !Ref AdditionalSigningKeyArns], ""]]
   HasThumbprint: !Not [!Equals [!Ref RelayOidcThumbprint, ""]]
@@ -212,6 +227,13 @@ Resources:
               Effect: Allow
               Action: [sts:AssumeRole, sts:SetSourceIdentity]
               Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AWS::StackName}-maintenance"
+            - !Ref AWS::NoValue
+          - !If
+            - AssumeWorkspaceRole
+            - Sid: AssumeWorkspaceMountRole
+              Effect: Allow
+              Action: [sts:AssumeRole, sts:SetSourceIdentity]
+              Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AWS::StackName}-workspace-mount"
             - !Ref AWS::NoValue
 
   # ---------------------------------------------------------------------------------------------
@@ -421,6 +443,11 @@ Resources:
   # Maintenance role: assumed only by agentbox's background reaper (relay sub "background", or a
   # source identity bg_<...> in assume_role mode). It can look up and stop sessions; it cannot
   # create or run anything. No session tags are sent, so no sts:TagSession.
+  #
+  # With a shared workspace (WorkspaceFileSystemId) it may also invoke the runtimes: replacing
+  # the mount credentials of a box and flushing it before it stops are invocations, made long
+  # after the caller's token has expired. Only boxd-init, which starts as root before the box
+  # user exists, answers them, and only with the box's own refresh key.
   MaintenanceRole:
     Type: AWS::IAM::Role
     Condition: CreateRoles
@@ -491,7 +518,10 @@ Resources:
               # in the saved pages, so none is granted.
               - Sid: RuntimeStop
                 Effect: Allow
-                Action: bedrock-agentcore:StopRuntimeSession
+                Action: !If
+                  - HasWorkspace
+                  - [bedrock-agentcore:StopRuntimeSession, bedrock-agentcore:InvokeAgentRuntime]
+                  - [bedrock-agentcore:StopRuntimeSession]
                 Resource: !If
                   - HasRuntimeArns
                   # Each runtime and its endpoints (<runtime ARN>/runtime-endpoint/<name>).
@@ -502,6 +532,77 @@ Resources:
                       - Runtimes: !Join [",", !Ref RuntimeArns]
                         Endpoints: !Join ["/runtime-endpoint/*,", !Ref RuntimeArns]
                   - - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:runtime/*"
+
+  # ---------------------------------------------------------------------------------------------
+  # Workspace mount role (optional): what a box mounts a shared workspace with. agentbox assumes
+  # it once per box and again before the credentials expire, each time with a session policy
+  # that names ONE access point; the role itself allows any access point of the one file
+  # system, never the file system's root (no access without an access point, no
+  # ClientRootAccess). The credentials go into the box, so this role must hold nothing else.
+  # Trust: the relay's background subject (web_identity) or the pod role with a source identity
+  # ws_<...> (assume_role).
+  WorkspaceMountRole:
+    Type: AWS::IAM::Role
+    Condition: CreateWorkspaceRole
+    Properties:
+      RoleName: !Sub "${AWS::StackName}-workspace-mount"
+      Description: agentbox workspace mount role. Mounts access points of one EFS file system only.
+      # agentbox asks for workspace.credential_duration (default 1h, at most 12h).
+      MaxSessionDuration: 43200
+      AssumeRolePolicyDocument: !If
+        - WebIdentityRoles
+        - !Sub
+          - |
+            {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Principal": {"Federated": "${ProviderArn}"},
+                  "Action": ["sts:AssumeRoleWithWebIdentity", "sts:SetSourceIdentity"],
+                  "Condition": {
+                    "StringEquals": {
+                      "${PublicHost}/relay:aud": "sts.amazonaws.com",
+                      "${PublicHost}/relay:sub": "background"
+                    }
+                  }
+                }
+              ]
+            }
+          - ProviderArn: !If [CreateProvider, !Ref RelayOidcProvider, !Ref ExistingRelayOidcProviderArn]
+        - !Sub |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Principal": {"AWS": "${PodRole.Arn}"},
+                "Action": ["sts:AssumeRole", "sts:SetSourceIdentity"],
+                "Condition": {"StringLike": {"sts:SourceIdentity": "ws_*"}}
+              }
+            ]
+          }
+      Policies:
+        - PolicyName: efs-access-points
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Measured: CreateMountSession does not carry the access point, so no condition.
+              - Sid: MountSession
+                Effect: Allow
+                Action: elasticfilesystem:CreateMountSession
+                Resource: !Sub "arn:${AWS::Partition}:elasticfilesystem:${AWS::Region}:${AWS::AccountId}:file-system/${WorkspaceFileSystemId}"
+              - Sid: ClientThroughAnAccessPointOnly
+                Effect: Allow
+                Action:
+                  - elasticfilesystem:ClientMount
+                  - elasticfilesystem:ClientWrite
+                  - elasticfilesystem-endpoint:ClientMount
+                  - elasticfilesystem-endpoint:ClientWrite
+                Resource: !Sub "arn:${AWS::Partition}:elasticfilesystem:${AWS::Region}:${AWS::AccountId}:file-system/${WorkspaceFileSystemId}"
+                Condition:
+                  ArnLike:
+                    elasticfilesystem:AccessPointArn: !Sub "arn:${AWS::Partition}:elasticfilesystem:${AWS::Region}:${AWS::AccountId}:access-point/*"
 
   # ---------------------------------------------------------------------------------------------
   # Optional bucket for browser recordings and file exports. Private, encrypted, TLS only. No
@@ -586,6 +687,10 @@ Outputs:
     Condition: CreateRoles
     Description: "Helm: agentbox.config.aws.maintenance_role_arn"
     Value: !GetAtt MaintenanceRole.Arn
+  WorkspaceMountRoleArn:
+    Condition: CreateWorkspaceRole
+    Description: "Helm: agentbox.config.environments[].workspace.mount_role_arn"
+    Value: !GetAtt WorkspaceMountRole.Arn
   RelayIssuer:
     Description: The relay issuer; must equal <agentbox public URL>/relay.
     Value: !Sub "https://${PublicHost}/relay"

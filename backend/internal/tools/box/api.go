@@ -9,6 +9,7 @@ package box
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -76,6 +77,16 @@ type Box struct {
 	ExpiresAt    time.Time
 	IdleTimeout  time.Duration
 	Capabilities Capabilities
+	// Workspace is set only for a ready box whose /workspace is a mounted
+	// access point. It never says which one.
+	Workspace *Workspace
+}
+
+// Workspace says that a directory of the box is a mounted file system.
+type Workspace struct {
+	Type      string
+	MountPath string
+	Mode      string
 }
 
 // Capabilities says what the box's environment supports.
@@ -92,7 +103,8 @@ type Capabilities struct {
 }
 
 // CreateRequest selects an environment by name. Nothing else about the box
-// can be chosen by a caller.
+// can be chosen by a caller; the one thing a signed grant adds is the access
+// point the box mounts.
 type CreateRequest struct {
 	Environment string
 	Name        string
@@ -106,6 +118,11 @@ type CreateRequest struct {
 	// agentbox keeps them only until the box is ready and never returns
 	// them.
 	Env map[string]string
+	// WorkspaceGrant is the signed grant of the RPC entrance
+	// (CreateBoxRequest.workspace_grant). No other entrance sets it: a box
+	// created over MCP or the E2B layer never has a mounted workspace. It is
+	// verified, used and dropped; it is never stored or logged.
+	WorkspaceGrant string
 }
 
 // Limits of CreateRequest.Env.
@@ -202,6 +219,77 @@ type Session struct {
 	// Vars are the environment variables the box was created with
 	// (CreateRequest.Env). Set for Start only.
 	Vars map[string]string
+	// Workspace is the mount of a box with a workspace, with credentials
+	// for Start and RefreshWorkspace and without for FlushWorkspace. Nil for
+	// every other call and for a box without one.
+	Workspace *Mount
+}
+
+// Mount is what a backend hands to a box so that it mounts its workspace.
+// The credentials open the one access point and nothing else; they and the
+// refresh key are secrets: a backend sends them to the box and nowhere else.
+type Mount struct {
+	Type          string
+	FileSystemID  string
+	AccessPointID string
+	Region        string
+	// RefreshKey is the box's own secret: what it asks of whoever replaces
+	// its credentials or flushes it.
+	RefreshKey  string
+	Credentials aws.Credentials
+}
+
+// WorkspaceBackend is implemented by backends whose boxes can mount a
+// workspace. Start then delivers Session.Workspace and fails with a
+// *MountError when the box did not mount.
+type WorkspaceBackend interface {
+	SupportsWorkspace(env *config.Environment) bool
+	// RefreshWorkspace replaces the credentials of the mount. ErrWorkspaceGone
+	// means the session that was mounted has ended.
+	RefreshWorkspace(ctx context.Context, s Session) error
+	// FlushWorkspace ends the work in the box, waits at most wait for its
+	// writes to reach the file system and unmounts. The box takes no work
+	// afterwards. It is safe to repeat. An error means the result is not
+	// known.
+	FlushWorkspace(ctx context.Context, s Session, wait time.Duration) (FlushResult, error)
+}
+
+// MountError is a box that did not do what its workspace needed. Code is the
+// image's own word (workspace_access_denied, workspace_mount_timeout, …);
+// it holds nothing of the request.
+type MountError struct {
+	Code string
+	// Stopped says that the session was ended by the backend.
+	Stopped bool
+}
+
+func (e *MountError) Error() string { return "the box did not mount its workspace: " + e.Code }
+
+// ErrWorkspaceGone: the box does not know the workspace it was asked about.
+var ErrWorkspaceGone = errors.New("box: the mounted session has ended")
+
+// Outcomes of a flush.
+const (
+	// FlushDone: every write had reached the file system when the box
+	// unmounted.
+	FlushDone = "flushed"
+	// FlushTimeout: the wait ended first.
+	FlushTimeout = core.WorkspaceFlushTimeout
+	// FlushGone: the mounted session had ended already.
+	FlushGone = "session_gone"
+	// FlushUnsupported: the image is older than the flush.
+	FlushUnsupported = "workspace_flush_unsupported"
+	// FlushFailed: the box said the flush failed.
+	FlushFailed = "workspace_flush_failed"
+)
+
+// FlushResult is what a flush came to.
+type FlushResult struct {
+	Outcome string
+	// Code is the image's word of a FlushFailed.
+	Code string
+	// Took is how long the box says the flush took.
+	Took time.Duration
 }
 
 // Backend runs boxes on one AgentCore component. Implementations hold no

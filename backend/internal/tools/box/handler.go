@@ -107,6 +107,8 @@ func (h *Handler) CreateBox(
 		Environment: req.GetEnvironment(),
 		Name:        req.GetName(),
 		IdleTimeout: req.GetIdleTimeout().AsDuration(),
+		// The only entrance that passes a grant on.
+		WorkspaceGrant: req.GetWorkspaceGrant(),
 	})
 	if err != nil {
 		return nil, rpcError(err)
@@ -334,7 +336,15 @@ func boxToProto(b *Box) *agentboxv1.Box {
 		ports = append(ports, int32(p)) //nolint:gosec // ports are validated configuration values
 	}
 
+	var workspace *agentboxv1.BoxWorkspace
+	if b.Workspace != nil {
+		workspace = &agentboxv1.BoxWorkspace{
+			Type: b.Workspace.Type, MountPath: b.Workspace.MountPath, Mode: b.Workspace.Mode,
+		}
+	}
+
 	return &agentboxv1.Box{
+		Workspace:   workspace,
 		BoxId:       b.ID,
 		Name:        b.Name,
 		Environment: b.Environment,

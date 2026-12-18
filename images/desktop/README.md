@@ -12,7 +12,9 @@ use in a browser through one box port.
 | Control | The `sanddesk` command, run through the box's ordinary command execution. Its commands are the methods of E2B's Desktop SDK |
 | Programs | A terminal (`xfce4-terminal`), a text editor (`org.xfce.mousepad`), a file manager (`thunar`), Firefox ESR (`firefox-esr`) |
 | Stream | noVNC on port 8081: `/vnc.html?autoconnect=true&resize=scale[&view_only=true][&password=<authKey>]` |
-| Runs as | The non-root user `box`; files live in `/workspace`. No init system |
+| Image size | 387 MB compressed in Amazon ECR (base image: 110 MB; both about 30 MB more than before amazon-efs-utils). Without Firefox about 80 MB less |
+| Runs as | The non-root user `box`; files live in `/workspace`. No init system: the image starts as root for the base image's `boxd-init` alone, which starts boxd as `box` |
+| Workspace | Local to the box, or one Amazon EFS access point mounted at `/workspace` when the box is created with one ([base image, "A mounted workspace"](../base/README.md#a-mounted-workspace)). The desktop's own state is outside it either way: `~/.sanddesk`, `~/.config`, `/tmp/sanddesk` |
 | File API | `/workspace`, and under `/tmp` reading and removing a regular file (`BOXD_EXTRA_FILE_ROOTS=/tmp`) |
 | Idle cost | Nothing runs until `sanddesk start`. Running: about 125 MiB and under 0.1 % of one core, with or without a viewer on a still screen |
 
@@ -191,8 +193,8 @@ aws ecr create-repository --region "$REGION" --repository-name agentbox/desktop
 aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$ECR"
 
 docker buildx build --platform linux/arm64 --provenance=false \
-  --build-arg BASE_IMAGE="$ECR/agentbox/base:0.5.0" \
-  -t "$ECR/agentbox/desktop:0.1.8" --push .
+  --build-arg BASE_IMAGE="$ECR/agentbox/base:0.7.0" \
+  -t "$ECR/agentbox/desktop:0.2.0" --push .
 ```
 
 | Build argument | Default | |
@@ -204,19 +206,24 @@ docker buildx build --platform linux/arm64 --provenance=false \
 `make smoke` runs the image locally, as the user `box`: it starts the stream, types into the
 editor, takes a screenshot and stops.
 
+The Dockerfile ends with `USER root`, as every image on the base image must: `boxd-init` is
+process 1 and runs boxd, and with it the whole desktop, as `box`. Nothing of the desktop is
+root.
+
 ## Create the runtime
 
 As for [the base image](../base/README.md#create-the-runtime-v2), with the warm-up hook: a session
 starts from a snapshot whose files are slow on their first read, and the image sets
 `BOXD_WARMUP_COMMAND=sanddesk-warmup`, which starts and stops the desktop once while the runtime
-is prepared.
+is prepared. The same hook runs the programs of a workspace mount once. Both together took 24 s
+of the hook's 120 s.
 
 ```bash
 cat > runtime.json <<JSON
 {
   "agentRuntimeName": "agentbox_desktop",
   "agentRuntimeArtifact": {
-    "containerConfiguration": { "containerUri": "$ECR/agentbox/desktop:0.1.8" }
+    "containerConfiguration": { "containerUri": "$ECR/agentbox/desktop:0.2.0" }
   },
   "roleArn": "arn:aws:iam::$ACCOUNT:role/agentbox-runtime-execution",
   "platformVersion": "V2",
@@ -316,7 +323,8 @@ The ticket has no MCP tool.
   A VNC key is at most 8 characters long in effect (the protocol's limit).
 - `view_only=true` is the page's setting. Who may reach the port at all is agentbox's policy.
 - The warm-up leaves the desktop stopped: the first `sanddesk start` of a box takes about 3 s.
-- A box lives at most 8 hours and loses its files when it ends.
+- A box lives at most 8 hours and loses its files when it ends, unless it was created with a
+  mounted workspace: then what is in `/workspace` is in the file system.
 
 ## What was measured
 
@@ -353,6 +361,28 @@ one), and no defunct process at the end. Through the deployed agentbox again: th
 `desktop_*` MCP tools, the `sanddesk` commands each on its own (`start`, `stream start` →
 `{"port":8081,"path":"/vnc.html"}`, `launch mousepad`, `write`, `screenshot --out`,
 `get-screen-size`), the stream stopped and started again, and no defunct process after `stop`.
+
+Image 0.2.0 (boxd 0.6.0 under `boxd-init`, amazon-efs-utils 4.0.1), 2026-12-18, on AgentCore,
+on a runtime of its own (`agentbox_desktop_mnt`; not the deployed environment):
+
+- **The end of a mounted box** (image `0.2.0-mnt.9`, boxd 0.7.0): a writer at full speed without
+  `fsync`, `workspace-flush` after 10 s, then the stop: 2,108,686,336 bytes handed to the kernel,
+  2,108,686,336 in the file system, the flush took 35.0 s. See
+  [`../base`](../base/README.md), "A mounted workspace".
+- **With an access point mounted at `/workspace`** (the initialisation sent by hand, as agentbox
+  sends it for a box created with a workspace grant): `sanddesk stream start`, `launch org.xfce.mousepad
+  /workspace/editor-note.txt`, `write`, `press ctrl s`, `screenshot --out
+  /workspace/desktop-shot.png`, `get-screen-size`, `status`: 8.3 s together. The saved file and
+  the screenshot were read from another client of the same file system (a pod that mounts it)
+  at once, owned by 1000:1000. Every process of the desktop ran as `box`; root were
+  `boxd-init`, `efs-proxy` and the mount watchdog.
+  The initialisation with the mount: a median of 3.6 s over 12 new sessions, 8 to 9 s for the
+  first two after a new runtime version (1.6 s without a mount).
+- **Without a mount, through an agentbox server** started for the test: all twelve `desktop_*`
+  MCP tools, each checked by its effect (`TestLiveDesktopMCP`: the pointer after a move, a click
+  and a drag, a command typed into a terminal and run, the window of an opened file, a 1280x800
+  PNG, no defunct process after `sanddesk stop`), `TestLiveDesktop`, and the E2B Desktop SDKs for
+  Python and JavaScript, twenty steps each, all passed. Creating a box 1.9 to 2.0 s.
 
 Not measured: x86-64, a stream held longer than a few minutes, the address after a ticket in a
 real browser, the SDKs through a deployed agentbox (the deployment has no E2B entrance), the

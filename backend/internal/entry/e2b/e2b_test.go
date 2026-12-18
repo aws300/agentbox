@@ -3,6 +3,7 @@ package e2b
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -326,6 +327,40 @@ func TestCreateFieldsOutsideSubset(t *testing.T) {
 		resp := f.do(t, p, http.MethodPost, "/v2/sandboxes", c.body)
 		if resp.StatusCode != c.want {
 			t.Errorf("%s: %d, want %d", c.body, resp.StatusCode, c.want)
+		}
+	}
+}
+
+// TestCreateTakesNoWorkspaceGrant: the E2B layer creates boxes without a
+// workspace. A grant in the body is a field outside the subset, and one in a
+// header is not read: no creation ever carries one.
+func TestCreateTakesNoWorkspaceGrant(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil, nil)
+	p := coretest.Principal("a")
+
+	for _, field := range []string{"workspaceGrant", "workspace_grant", "workspace"} {
+		body := fmt.Sprintf(`{"templateID":"base",%q:"aaa.bbb.ccc"}`, field)
+
+		resp := f.do(t, p, http.MethodPost, "/v2/sandboxes", body)
+		if resp.StatusCode != http.StatusNotImplemented {
+			t.Errorf("%s: %d, want 501", body, resp.StatusCode)
+		}
+	}
+
+	createSandbox(t, f, p, `{"templateID":"base","metadata":{"workspaceGrant":"aaa.bbb.ccc"}}`)
+
+	f.api.mu.Lock()
+	defer f.api.mu.Unlock()
+
+	if len(f.api.created) != 1 {
+		t.Fatalf("%d creations, want the one without the field", len(f.api.created))
+	}
+
+	for _, req := range f.api.created {
+		if req.WorkspaceGrant != "" {
+			t.Fatalf("a creation of the E2B layer carries a grant: %+v", req)
 		}
 	}
 }

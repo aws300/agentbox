@@ -43,6 +43,11 @@ type Environment struct {
 	// caps what a request may ask for. Defaults 15m and MaxSessionTTL.
 	DefaultIdleTimeout Duration `yaml:"default_idle_timeout"`
 	MaxIdleTimeout     Duration `yaml:"max_idle_timeout"`
+
+	// Workspace lets a box of the environment mount one access point of a
+	// file system at /workspace when its creation carries a signed grant
+	// (workspace.go). Off by default.
+	Workspace WorkspaceEnv `yaml:"workspace"`
 }
 
 // CodeInterpreterEnv selects the Code Interpreter resource.
@@ -132,6 +137,8 @@ func validateEnvironments(envs []Environment) error {
 		if e.MaxSessionTTL.D() > maxSessionTTL {
 			errs = append(errs, fmt.Errorf("%s.max_session_ttl: at most 8h", at))
 		}
+
+		errs = append(errs, e.Workspace.validate(at+".workspace", e))
 
 		if e.Browser.LiveViewTTL.D() > maxLiveViewTTL {
 			errs = append(errs, fmt.Errorf("%s.browser.live_view_ttl: at most 300s", at))

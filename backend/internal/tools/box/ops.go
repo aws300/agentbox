@@ -121,6 +121,11 @@ func (s *Service) SetIdleTimeout(ctx context.Context, boxID string, d time.Durat
 
 	for i := 0; ; i++ {
 		rec.IdleTimeout = idle
+		if mounted(rec) {
+			// Never past the runtime's own idle limit (workspace.go).
+			rec.IdleTimeout = min(idle, env.Workspace.MaxIdle())
+		}
+
 		// The limit counts from now.
 		rec.LastActive = s.now()
 

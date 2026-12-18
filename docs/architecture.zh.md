@@ -399,6 +399,7 @@ IAM 侧的信任策略大致如下：
 - **分开三个标识。** 对外的 `box_id` 由 agentbox 随机生成。Code Interpreter 的创建幂等令牌 `clientToken` 也由 agentbox 生成，创建成功后保存 AWS 返回的 `sessionId`。Runtime v2 的 `runtimeSessionId` 由 agentbox 生成并保存。后续 AWS 请求只读取服务端记录，调用方给的箱名不作下游标识。[创建解释器会话](../reference/sources/aws-agentcore-api/API_StartCodeInterpreterSession.md) · [调用 Runtime](../reference/sources/aws-agentcore-api/API_InvokeAgentRuntime.md)
 - **网络是环境的属性。** 默认环境没有出网。需要公网或 VPC 的，管理员另建环境，由策略决定谁能用。
 - **箱内协议采用 E2B 的 envd 接口**（进程服务、文件系统服务、`/files`）。首版实现走了下一条里的第一条退路：基础镜像里只有一个进程 `boxd`（`images/base`），它既满足 Runtime 的容器约定，也自己实现 envd 接口的子集。`/init`、`Process/Connect`、`Process/StreamInput` 和文件监听没有实现。`boxd` 的文件接口限制在工作区（`/workspace`）；镜像可以用 `BOXD_EXTRA_FILE_ROOTS` 另外指定目录，那里只能读和删普通文件，默认没有，桌面镜像指定了 `/tmp`。命令随调用结束；只有经 E2B 入口启动的命令在调用方断开后继续运行（`boxd` 0.4.0，按 envd 的做法，到命令的超时、被杀或箱子结束为止）。`boxd` 是容器的 1 号进程，0.5.0 起回收已结束的孤儿进程。三项的细节在 `images/base/README.md`。环境也可以不带守护进程，命令和文件都走 `InvokeAgentRuntimeCommand`（配置项 `runtime.daemon: command`，默认）。理由见 `e2b-compat-evaluation.zh.md` §6.2。
+- **挂载的工作目录**（boxd 0.6.0 起；0.7.0 起支持停止前落盘）：`/workspace` 默认是箱子自己的磁盘。创建箱子的初始化请求可以带一个 EFS 访问点和一份只对这个访问点有效的临时凭证，镜像把它挂到 `/workspace`，读写立即和其他挂同一访问点的客户端互通。镜像的 1 号进程是 `boxd-init`，以 root 运行，只做这一次固定的挂载；`boxd` 和箱内所有命令仍是 uid 1000，没有任何特权，不能卸载、重挂或挂别的访问点。一个箱子只在第一次初始化时决定挂不挂、挂哪个，之后不能改。挂载失败时初始化返回带错误码的结果，不会退回本地目录。Runtime 仍是公网模式，挂载经 EFS Endpoints 的 443 端口。请求格式、错误码、哪些程序以 root 运行、凭证放在哪里，见 `images/base/README.md` 的“A mounted workspace”。agentbox 一侧怎么决定挂哪个访问点，见下面的“挂载授权”。
 - **已知风险**：AWS 的示例注明原版 envd 目前在 V2 上启动不了命令。跑不通时有两条退路：自己实现同一份接口定义的子集；或者命令改走 `InvokeAgentRuntimeCommand`，它不需要守护进程，但没有进程句柄和标准输入。
 - **会话端点**（已核实）：创建 Runtime 时用 `allowedPorts` 声明端口，每个会话得到一个地址，其他端口写成 `https://<端口>--<会话端点ID>.<服务域名>`。支持流式、gRPC 和 WebSocket。每个请求都要 SigV4 或 JWT 认证，只有公网入口。
 - **箱内端口对外的地址**由 agentbox 代理给出，放在独立于主域名的沙箱域名下，因为端口返回的是不可信的网页内容。默认必须带令牌访问。主机名有两种形式：`<端口>-<箱子ID>.<沙箱域名>`（配置项 `server.sandbox_domain`，推荐，沙箱域名应是独立的注册域），或 `<端口>-<箱子ID><后缀>`（配置项 `server.sandbox_suffix`，例如 `-abx.example.com`）。后缀形式只占一级标签，可以复用上级域名已有的通配证书，代价是箱内内容与上级域名下的其他站点同站，会收到 `Domain=<上级域名>` 的 cookie。E2B 兼容层只能用第一种形式。
@@ -418,7 +419,61 @@ IAM 侧的信任策略大致如下：
 | 首次创建 | 在同一笔 Redis 原子操作中占用名字、预留一个配额名额、写入 `creating`、资源 ID 和下游创建标识。现有同名记录优先于配额检查。写成功后才发起 AWS 请求。 |
 | 并发或丢失响应 | 同参数的调用共享该记录。已就绪就返回原箱子，创建中限时等候，超时返回 503 和重试时间。接替副本处理已授权的重试时沿用原参数和下游创建标识，结果未明时保留名额。 |
 | 创建成功或明确失败 | 按资源 ID、状态和版本比较后更新。成功记为 `ready`。确认没有创建出会话时，原子清除本次预留并释放名额，允许重试。过期副本的回写不能覆盖新的状态。 |
-| 停止或超时 | 先记 `stopping` 并拒绝新的执行，再结束下游会话。创建期间收到停止也走这条路径，迟到的成功响应只用于回收。确认结束后记 `stopped` 并只释放一次名额。 |
+| 停止或超时 | 先记 `stopping` 并拒绝新的执行，再结束下游会话（挂了工作目录的箱子先落盘，见“停止前落盘”）。创建期间收到停止也走这条路径，迟到的成功响应只用于回收。确认结束后记 `stopped` 并只释放一次名额。 |
+
+**挂载授权（workspace grant）**
+
+“请求只选环境，不带别的参数”这条规则有一个例外：`CreateBox` 可以带一份签名的挂载授权，指定把哪个 EFS 访问点挂到 `/workspace`。只有这一个字段，只在环境配置了 `workspace` 时生效，默认关闭。MCP 工具和 E2B 入口没有这个字段。
+
+谁做什么：
+
+| 角色 | 做什么 |
+|---|---|
+| 调用方产品 | 知道一次对话属于哪个项目。为每次创建签一份授权（ES256，最长 5 分钟，只能用一次），写明文件系统和访问点，并带上本次请求访问令牌的 SHA-256（`ath`） |
+| agentbox | 按环境配置验证授权；用挂载角色换一份只能访问这一个访问点的临时凭证；交给箱子的第一次初始化；箱子存活期间定期更换凭证；停止前先让箱子落盘 |
+| 箱子（`boxd-init`） | 挂载、换凭证、落盘并卸载。箱内用户接触不到凭证 |
+
+验证顺序：格式和算法 → 签发方在环境的允许名单里 → 用该签发方的公钥验签（公钥缓存 15 分钟，取不到时最多沿用 1 小时）→ 受众 → 有效期 → `ath` 等于本次请求令牌的哈希 → 文件系统、账号、区域、挂载路径、类型、读写模式与环境配置一致 → 这份授权没有用过。任何一步不过，箱子不创建。
+
+凭证：
+
+| 项 | 做法 |
+|---|---|
+| 怎么取 | 用后台身份承担环境的挂载角色，附带一份会话策略，只允许这一个访问点。web_identity 模式用转签令牌（主体 `background`），其他模式用 `sts:AssumeRole` |
+| 有效期 | 默认 1 小时（`credential_duration`） |
+| 更换 | 到期前一半时间由回收任务发起，经 `InvokeAgentRuntime` 发给箱子的 `boxd-init`，用箱子自己的更换密钥认证。失败按 1 到 10 分钟退避重试并记日志，不停箱子 |
+| 存在哪 | 凭证不落库。更换密钥存在箱子的记录里（Redis），落盘后删除 |
+| 不记录 | 授权、凭证、更换密钥、初始化请求体都不进日志、审计和调用跟踪。审计只记“挂了哪个访问点”和结果 |
+
+两个项目之间的隔离靠的是这份会话策略，由 AWS 检查，不靠箱子里的任何东西。
+
+同名重试：
+
+| 这个名字现在是 | 请求 | 结果 |
+|---|---|---|
+| 已就绪、挂着同一个访问点的箱子 | 带同一访问点的新授权，或不带授权 | 返回原箱子和它真实的挂载状态 |
+| 已就绪、没有挂载的箱子 | 不带授权 | 返回原箱子，没有 `workspace` |
+| 已就绪的箱子 | 授权指向另一个访问点，或箱子没有挂载却带了授权 | 拒绝（`workspace_grant_mismatch`），不会悄悄忽略 |
+| 正在停止或已停止（名字保留 10 分钟） | 任意 | 409，和普通箱子一样。调用方换一个名字 |
+
+响应里的 `box.workspace`（`type`、`mount_path`、`mode`）只在箱子确实挂载成功时出现。调用方只能凭 `mount_path == "/workspace"` 判断已挂载。
+
+**停止前落盘**
+
+挂了工作目录的箱子，任何一条结束它的路径都是“先落盘，再停会话”：
+
+1. 记为 `stopping`，立即返回。此后拒绝新命令，仍占配额，名字仍被占用。
+2. 后台让箱子落盘：`boxd-init` 结束箱内用户的进程（`SIGTERM`，3 秒后 `SIGKILL`），同步文件系统，卸载。
+3. 收到“已落盘”或等待超时（`flush_timeout`，默认 120 秒，最长 300 秒）后停止会话。超时也照停，并在日志和审计里记 `workspace_flush_timeout`。
+
+| 情况 | 做法 |
+|---|---|
+| 副本在落盘途中重启 | 状态在 Redis。另一个副本的回收任务接手，按箱子加租约，不会同时发两次停止 |
+| 重复停止 | 成功，不重复落盘 |
+| 空闲和寿命到期 | Runtime 自己到期时不会等落盘，所以 agentbox 抢在它前面：空闲上限封顶为 Runtime 空闲超时减 2 分钟，寿命封顶为 Runtime 最大寿命减落盘等待再减 2 分钟（`runtime_idle_timeout`、`runtime_max_lifetime`，默认 15 分钟和 8 小时，与 Runtime 的注册值一致） |
+| 没有挂载的箱子 | 不变，直接停 |
+
+“不丢数据”的含义：进程被停止之前已经交给内核的数据（`write()` 已返回），不管有没有 `fsync`。程序自己缓冲区里、3 秒内没写出来的不算。落盘超时、Runtime 自己崩溃或自己到期时，没写完的部分会丢。实测数字见 §12 第 26 项。
 
 解释器会话使用服务端随机标识作下游会话名，供协调任务在指定解释器内核对。下游会话名没有唯一性保证。若创建仍可能在途，一次未查到会话不足以释放名额。幂等窗口及丢响应后的查询能力见 §12 第 18 项，超出已验证窗口只核对和回收。[AWS 创建参数](../reference/sources/aws-agentcore-api/API_StartCodeInterpreterSession.md)
 
@@ -602,6 +657,13 @@ message CreateBoxRequest {
   string environment = 1;                    // "code" 或管理员定义的环境名
   string name = 2;                           // 可选。同归属同名的创建重试见 §6.1
   google.protobuf.Duration idle_timeout = 3;
+  string workspace_grant = 4;                // 可选。签名的挂载授权，见 §6.1
+}
+
+message BoxWorkspace {                       // Box.workspace = 9，只在挂载成功时出现
+  string type = 1;                           // "efs"
+  string mount_path = 2;                     // "/workspace"
+  string mode = 3;                           // "rw"
 }
 
 service BrowserService {
@@ -641,6 +703,22 @@ message LiveViewResponse {
 | 超过配额 | 429，附建议的重试时间 |
 | 状态存储不可用、创建结果待核对 | 503。具名创建可沿用原参数重试。收到此错误的执行命令不能自动重放 |
 | E2B 兼容层调用超出声明子集 | 501 |
+| 挂载授权不被接受，或箱子挂载失败 | 错误消息以固定的词开头，见下表。不会用 401、404、409、429 |
+
+挂载授权的拒绝原因（Connect 错误码；词在错误消息开头）：
+
+| 词 | 错误码 | 含义 |
+|---|---|---|
+| `workspace_not_enabled` | `failed_precondition` | 环境没有开启挂载。不带授权重试即可 |
+| `workspace_grant_invalid` | `invalid_argument` | 格式、算法、声明或签名不对 |
+| `workspace_grant_audience` | `permission_denied` | 签发方或受众不在环境的允许名单里 |
+| `workspace_grant_expired` | `permission_denied` | 过期、未生效或有效期太长 |
+| `workspace_grant_binding` | `permission_denied` | `ath` 不是本次请求令牌的哈希 |
+| `workspace_grant_scope` | `permission_denied` | 文件系统、账号、区域、路径、类型或读写模式与环境不符 |
+| `workspace_grant_replayed` | `permission_denied` | 这份授权已经用过 |
+| `workspace_grant_keys` | `unavailable` | 取不到签发方的公钥，可重试 |
+| `workspace_grant_mismatch` | `failed_precondition` | 这个名字的箱子挂的是别的访问点，或没有挂载 |
+| `workspace_mount_failed` | `unavailable` | 箱子挂载失败。会话已停止，不留下半成品，名字立即可用 |
 
 ---
 
@@ -821,7 +899,43 @@ agentbox/
 23. JWT 入站的 Harness 可以用 Go SDK 调用：选匿名认证方案，再用中间件带上转签令牌。**已对真实 Harness 实测通过（2026-12-16）**：流式返回文本，第二轮能记得第一轮，同一对话的并发轮次返回 409。错误的令牌返回 403 而不是 401。`allowedTools: []` 确实表示没有工具。Harness 会自带一个托管 Memory 资源。A2A 用官方 `a2a-sdk` 1.4.1 客户端对线上跑通了卡片、发消息、流式、查任务和取消任务，协议不用改。
 24. 查看页要拿到受众为 agentbox、主体类别为本人的访问令牌。实现是在授权请求里带 `resource`（RFC 8707）。目标授权服务器是否为同一签发方、分区和主体签出这样的令牌，需实测确认。
 25. **已实测（2026-12-16）**：JWT 入站的 Runtime 拒绝回收角色的 SigV4 `StopRuntimeSession`（Authorization method mismatch）。回收任务对这类箱子不再发无用的调用，记录保持 `stopping` 直到核销。原始问题：Runtime v2 的 JWT 入站环境里，后台回收没有主体可以签转签令牌，只能用回收角色的 SigV4，这条路径是否可用。
-26. 终端和带输入的命令改成 Connect over WebSocket 之后（2026-12-17）**没有在真实部署上测过**。本机测过：真实的服务进程加本地 `boxd`，Go 客户端和三个 SDK 都通。没测的有三项：网关是否把这两个接口的握手请求（带 `Upgrade: websocket`）送到 HTTP/1.1 端口，同路径的 gRPC 和 Connect 请求是否仍走 h2c 端口；网关的空闲超时会不会切断安静的终端（服务端每 30 秒发一次 ping）；真实 Runtime v2 上的 `boxd`。
+26. 挂载的工作目录（§6.1），镜像一侧**已实测（2026-12-18，us-west-2，三个测试用 Runtime）**；经 agentbox 的整条路径**已实测（2026-12-18，本机进程内的 agentbox 对两个测试用 Runtime，`ambient` 凭证）**，结果在本项后半。镜像一侧实测到的：
+    - Runtime v2 的容器以 root 启动时有 `CAP_SYS_ADMIN`，可以在公网模式下经 EFS Endpoints（443 端口）挂载访问点；工具镜像和桌面镜像都挂成功，箱子和集群里的 Pod 互相能立即看到对方写的文件，属主都是 1000:1000。
+    - AgentCore 调用容器的 `/invocations` 时，来源地址是 `127.0.0.1`，和箱内进程分不开。所以靠“第一次初始化定终身”来挡住箱内用户，而不是靠地址。
+    - 容器返回非 200 时，调用方只收到 `424 RuntimeClientError`，响应体丢失。所以初始化失败也返回 200，错误码放在响应体里，调用方必须读 `status` 和 `workspace` 两个字段。
+    - `StopRuntimeSession` 会给容器的 1 号进程发 `SIGTERM`，几秒后箱子消失。已经 `fsync` 的数据每次都在；全速写入又不 `fsync` 的程序会丢掉最后一段（实测丢 88 到 310 MiB）。
+    - 更新 Runtime（换镜像）不影响正在运行的会话，旧会话继续用旧镜像。
+    - 凭证过期后挂载不会马上断，但连接会不定期重建（两个测试箱子分别在 40 分钟和 76 分钟后重建，另两个 3 小时都没有重建；代理进程重启时一定重建），重建时凭证或证书已过期就会被拒绝，之后 `/workspace` 不可用。所以凭证必须在箱子存活期间一直有效：要么一次给够长，要么在过期前用 `workspace-refresh` 更换。
+    - 箱内的 uid 1000 试了 48 种办法（卸载、重挂、挂别的访问点、读凭证、读 `boxd` 内存、伪造初始化请求等），都被拒绝。清单在 `images/base/README.md`。
+
+    经 agentbox 实测到的（测试在 `backend/internal/app/live_workspace_test.go`，授权由测试里的本地密钥签发）：
+
+    | 项目 | 结果 |
+    |---|---|
+    | 带授权创建 | 2.3 到 4.3 秒返回，`box.workspace.mount_path` 为 `/workspace`；箱内是 NFS，用户 1000。工具镜像和桌面镜像都通过 |
+    | 同项目两个箱子 | 互相立即看到对方写的文件 |
+    | 两个项目 | 互相看不到文件 |
+    | 用项目 B 的凭证挂项目 A | 被 EFS 拒绝（`workspace_access_denied`）；同一份凭证挂 B 成功 |
+    | 不带授权 | 得到本地磁盘的箱子，响应里没有 `workspace` |
+    | 各种拒绝 | `workspace_not_enabled`、`_grant_invalid`、`_grant_binding`、`_grant_replayed`、`_grant_mismatch`、`workspace_mount_failed` 都按 §7.4 返回 |
+    | 挂载失败 | 2.3 秒返回；列表里没有残留箱子；同名可以立即再建 |
+    | 更换凭证 | 凭证有效期设 15 分钟，20 分钟内更换 2 次（第 7.5 和第 15 分钟）；第一份凭证过期后箱子仍能读写、能新建文件 |
+    | 日志 | 没有授权、令牌、凭证和更换密钥 |
+
+    停止前落盘（写入程序是一个不调用 `fsync` 的进程，每次写 1 MiB，约 235 MiB/s，写到 2000 MiB 时调用停止；之后在同项目的另一个箱子里看文件大小）：
+
+    | 情况 | 停止接口返回 | 落盘用时 | 停止时已交给内核 | 文件系统里实际有 |
+    |---|---|---|---|---|
+    | 全速写，工具镜像，3 次 | 1 毫秒内，状态 `stopping` | 34.8 到 34.9 秒 | 至少 2,155,872,256 到 2,160,066,560 字节 | 2,159,448,064 到 2,162,180,096 字节，都不少于前一列 |
+    | 全速写，桌面镜像，3 次 | 同上 | 34.8 秒 | 至少 2,155,872,256 字节 | 2,159,198,208 到 2,159,935,488 字节 |
+    | 慢速写（每 0.2 秒 64 字节） | 同上 | 0.1 秒 | 3,840 字节 | 3,840 字节 |
+    | 空闲到期（45 秒），后台全速写 | 不适用 | 23.2 秒 | 至少 3,774,873,600 字节 | 3,774,873,600 字节 |
+    | 落盘等待设成 5 秒（故意不够） | 同上 | 6.6 秒后超时，照常停止，记 `workspace_flush_timeout` | 至少 2,160,066,560 字节 | 854,589,440 字节（丢 1.3 GiB） |
+
+    “已交给内核”是写入程序最后一次报告的累计字节数，所以是下限。落盘 35 秒是这种箱子的上限附近：箱子 8 GiB 内存，内核最多攒约 1.3 GiB 未写出的数据，EFS 写出约 43 MiB/s。镜像一侧不落盘直接停的对照：丢 983 MiB。
+
+    没有测的：VPC 模式的 Runtime、跨账号或跨区域的文件系统、一个访问点上同时挂很多箱子、web_identity 和 assume_role 模式下取挂载凭证（实测用的是 `ambient`）、CloudFormation 新建的挂载角色、落盘超过 35 秒（`InvokeAgentRuntime` 能否撑满 300 秒未知）、两个副本下落盘途中杀掉一个副本（只有单元测试）、Runtime 自己崩溃时的数据。
+27. 终端和带输入的命令改成 Connect over WebSocket 之后（2026-12-17）**没有在真实部署上测过**。本机测过：真实的服务进程加本地 `boxd`，Go 客户端和三个 SDK 都通。没测的有三项：网关是否把这两个接口的握手请求（带 `Upgrade: websocket`）送到 HTTP/1.1 端口，同路径的 gRPC 和 Connect 请求是否仍走 h2c 端口；网关的空闲超时会不会切断安静的终端（服务端每 30 秒发一次 ping）；真实 Runtime v2 上的 `boxd`。
 
 ---
 
@@ -888,11 +1002,18 @@ agentbox/
 | E2B 子集支持签名文件 URL | 返回 501 | SDK 用 envd 令牌签名，agentbox 不保留这个令牌 |
 | 终端是手写的 WebSocket 路由 `/v1/boxes/{id}/shell`，可用一次性票据 | 终端是接口 `BoxService.Shell`，走 Connect over WebSocket 或 gRPC。旧路由和终端票据已删除，`CreateBoxTicket` 只发端口票据 | 和其他接口共用认证、授权、审计、指标和排空；令牌在第一条消息里，不需要票据 |
 
+| 请求只选环境，不带别的参数 | `CreateBox` 多一个签名的挂载授权（§6.1） | 负责人批准的唯一例外。调用方产品才知道对话属于哪个项目；授权有签名、绑定本次令牌、只能用一次 |
+| 停止箱子时同步结束下游会话 | 挂了工作目录的箱子先返回 `stopping`，后台落盘后再停 | 落盘最长要几十秒，不能让调用方等 |
+
 **已知缺口**
 
 - WebSocket 上的调用，访问日志只有握手那一行（状态 101），看不到调用的结果码。结果在审计和指标里。
 - 终端退出时不返回退出码：`boxd` 的终端接口不传。
 - 终端结束时的排空靠 common-go 的 `WithDrainStreams`，agentbox 没有单独测。
+- 挂载的工作目录已部署到 nxdev（2026-12-18：`tools` 和 `desktop` 两个环境开启，Runtime 换成带 `boxd-init` 的镜像），但调用方产品还没有开始签发授权。所以线上只验证了“不带授权照常创建”和各种拒绝；web_identity 模式下取挂载凭证、后台更换凭证和落盘，在线上还没有跑过。IAM 是手工改的：挂载角色不是 CloudFormation 建的，回收角色多了一条单独的内联策略；要纳入模板，见 `deploy/README.md` 的“A shared workspace”。
+- 挂载凭证更换失败和落盘超时只有日志和审计记录，没有指标（后端目前没有自己的指标）。
+- 挂了工作目录的箱子，更换凭证和落盘都靠后台身份调用 `InvokeAgentRuntime`，所以只支持 IAM 入站的 Runtime，回收角色要多一项权限。
+- 落盘只保护 agentbox 自己发起的停止。Runtime 自己崩溃，或 Runtime 的注册超时比配置里写的短时，没写完的数据会丢。
 - Gateway Policy 的拒绝在 agentbox 审计里被记成成功，因为它以 HTTP 200 加 JSON-RPC 错误返回。
 - 结束 Harness 对话时停止下游会话已实测（2026-12-17），但只看到接口成功和后续 404，没有在 AWS 侧列出会话确认。
 - JWT 入站的 Runtime 箱子被回收时停不了下游会话（§12 第 25 项），靠 Runtime 自己的空闲超时结束。
@@ -904,5 +1025,5 @@ agentbox/
 - 首版开发时没有在本机跑过 `golangci-lint`，以 CI 的结果为准。
 - 桌面工具（`desktop_*`）十二个都已对真实的桌面箱子调用过（2026-12-17，镜像 0.1.7 和 0.1.8，经线上的 agentbox），每个都核对了效果。截图超过 2 MiB 会被拒绝，不会缩小。
 - E2B Desktop SDK（Python 和 JS）对桌面镜像 0.1.8 可用：`screenshot()`、`launch()`、`open()`、`resolution`、带密钥的画面流、单窗口画面流、`stop()` 后再 `start()` 都已通过。仍不通：默认端口 6080 的地址（调用成功，地址打不开）、`dpi`。原因和逐条结果见 `e2b-compat-evaluation.zh.md` §8.2。
-- `boxd` 0.5.0 起回收已结束的孤儿进程，进程表里不再留僵尸进程。它只回收不是自己启动的进程，做法和理由在 `images/base/README.md`。0.4.0 及更早的镜像不回收。
+- `boxd` 0.5.0 起回收已结束的孤儿进程，进程表里不再留僵尸进程。0.5.0 里它是容器的 1 号进程；0.6.0 起 1 号进程是 `boxd-init`，`boxd` 把自己设为子进程收养者，回收的做法不变。它只回收不是自己启动的进程，做法和理由在 `images/base/README.md`。0.4.0 及更早的镜像不回收。
 - 桌面镜像的箱子里，有 `box:files` 权限的调用方能读、删 `/tmp` 下的普通文件（`BOXD_EXTRA_FILE_ROOTS=/tmp`）。其他环境不变。

@@ -57,6 +57,10 @@ const (
 	sessionHeader     = "X-Boxd-Session"
 	daemonErrorHeader = "X-Boxd-Error"
 	sessionMismatch   = "session-mismatch"
+	// workspaceFlushed is the answer of a box whose workspace has been
+	// flushed (boxd 0.7.0): it takes no more work and is about to be
+	// stopped.
+	workspaceFlushed = "workspace-flushed"
 	// noTerminalHeader forbids the request to start anything on a terminal
 	// (boxd 0.3.0 and later; an older daemon ignores it).
 	noTerminalHeader = "X-Boxd-No-Terminal"
@@ -93,9 +97,27 @@ func (b *Backend) startBoxd(ctx context.Context, s box.Session, t target) error 
 		return err
 	}
 
-	endpoint, err := ac.invoke(ctx, t, initPayload(t))
+	payload, err := startPayload(s, t)
+	if err != nil {
+		return err
+	}
+
+	endpoint, answer, err := ac.invoke(ctx, t, payload)
+	wipe(payload)
+
 	if err != nil {
 		return awsErr(err, "initialise the session")
+	}
+
+	if s.Workspace != nil {
+		// Before anything else: a box that was asked to mount and did not
+		// is not a box. It is ended here, so that this is a creation that
+		// created nothing.
+		if code := mountAnswer(answer); code != "" {
+			serr := b.Stop(ctx, s)
+
+			return &box.MountError{Code: code, Stopped: serr == nil}
+		}
 	}
 
 	if endpoint == "" {
@@ -298,7 +320,14 @@ func (b *Backend) endpointOf(ctx context.Context, s box.Session) (string, error)
 		return "", err
 	}
 
-	endpoint, err := ac.invoke(ctx, t, initPayload(t))
+	if box.HasWorkspace(s.Record) {
+		// The initialisation of a box with a workspace is sent by Start
+		// alone, with the workspace: one without it would settle a new
+		// session as a box on its own disk under this box's name.
+		return "", core.Unavailable("the box is not ready", 2*time.Second, nil)
+	}
+
+	endpoint, _, err := ac.invoke(ctx, t, initPayload(t))
 	if err != nil {
 		return "", awsErr(err, "initialise the session")
 	}
@@ -418,11 +447,18 @@ func (d *daemon) do(
 // otherSession reports the daemon's answer that it is not the session the
 // request names: the box's session has ended and this is a new one.
 func otherSession(resp *http.Response) error {
-	if resp.StatusCode != http.StatusGone || resp.Header.Get(daemonErrorHeader) != sessionMismatch {
+	if resp.StatusCode != http.StatusGone {
 		return nil
 	}
 
-	return fmt.Errorf("runtime: the daemon answers for another session: %w", box.ErrSessionGone)
+	switch resp.Header.Get(daemonErrorHeader) {
+	case sessionMismatch:
+		return fmt.Errorf("runtime: the daemon answers for another session: %w", box.ErrSessionGone)
+	case workspaceFlushed:
+		return fmt.Errorf("runtime: the box has been flushed and is ending: %w", box.ErrSessionGone)
+	}
+
+	return nil
 }
 
 // proxyError maps an answer of the AgentCore proxy itself (it carries the

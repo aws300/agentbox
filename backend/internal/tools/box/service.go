@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws300/agentbox/backend/internal/config"
@@ -67,12 +68,27 @@ type Service struct {
 	auditor  core.Auditor
 	backends map[string]Backend
 
+	// grants verifies the workspace grant of a creation; nil: no
+	// environment has a workspace.
+	grants core.WorkspaceGrants
+
 	now          func() time.Time
+	after        func(time.Duration) <-chan time.Time
 	log          *slog.Logger
 	createWindow time.Duration
 	startTimeout time.Duration
-	stopTimeout  time.Duration
-	poll         time.Duration
+	// mountStartTimeout bounds the creation request of a box that mounts.
+	mountStartTimeout time.Duration
+	stopTimeout       time.Duration
+	poll              time.Duration
+	finishRenew       time.Duration
+
+	// The background steps of this replica (finish.go): bg is cancelled by
+	// Close, finishing holds the ids of the boxes being ended here.
+	bg         context.Context //nolint:containedctx // the lifetime of the service's own goroutines
+	bgCancel   context.CancelFunc
+	background sync.WaitGroup
+	finishing  sync.Map
 }
 
 var (
@@ -108,6 +124,17 @@ func WithPollInterval(d time.Duration) Option {
 	return func(s *Service) { s.poll = d }
 }
 
+// WithWorkspaceGrants sets the verifier of workspace grants. Without it a
+// creation that carries a grant is refused.
+func WithWorkspaceGrants(g core.WorkspaceGrants) Option {
+	return func(s *Service) { s.grants = g }
+}
+
+// WithMountStartTimeout bounds the creation request of a box that mounts.
+func WithMountStartTimeout(d time.Duration) Option {
+	return func(s *Service) { s.mountStartTimeout = d }
+}
+
 // NewService returns the box capability. backends is keyed by the backend
 // name of an environment (config.BackendCodeInterpreter, config.BackendRuntime).
 func NewService(
@@ -115,19 +142,24 @@ func NewService(
 	backends map[string]Backend, opts ...Option,
 ) *Service {
 	s := &Service{
-		cfg:          cfg,
-		store:        store,
-		authz:        authz,
-		aws:          aws,
-		auditor:      auditor,
-		backends:     backends,
-		now:          time.Now,
-		log:          slog.Default(),
-		createWindow: defaultCreateWindow,
-		startTimeout: defaultStartTimeout,
-		stopTimeout:  defaultStopTimeout,
-		poll:         defaultPoll,
+		cfg:               cfg,
+		store:             store,
+		authz:             authz,
+		aws:               aws,
+		auditor:           auditor,
+		backends:          backends,
+		now:               time.Now,
+		after:             time.After,
+		log:               slog.Default(),
+		createWindow:      defaultCreateWindow,
+		startTimeout:      defaultStartTimeout,
+		mountStartTimeout: defaultMountStartTimeout,
+		stopTimeout:       defaultStopTimeout,
+		poll:              defaultPoll,
+		finishRenew:       finishRenew,
 	}
+
+	s.bg, s.bgCancel = context.WithCancel(context.Background())
 
 	for _, opt := range opts {
 		opt(s)
@@ -151,7 +183,15 @@ func (s *Service) retention() time.Duration {
 	return s.cfg.Quotas.NameRetention.Or(defaultRetention)
 }
 
-func (s *Service) leaseTTL() time.Duration { return s.startTimeout + leaseMargin }
+// leaseTTL covers the longest creation request there is: the one of a box
+// that mounts, when an environment has a workspace.
+func (s *Service) leaseTTL() time.Duration {
+	if s.grants != nil {
+		return max(s.startTimeout, s.mountStartTimeout) + leaseMargin
+	}
+
+	return s.startTimeout + leaseMargin
+}
 
 func createLeaseKey(id string) string { return "box:create:" + id }
 
@@ -170,6 +210,12 @@ func (s *Service) view(rec *core.Record) *Box {
 	env, be, ok := s.environment(rec.Environment)
 	if ok && be != nil {
 		b.Capabilities = be.Capabilities(env)
+	}
+
+	// Only a box that is running and has said it mounted. Which access
+	// point is not shown.
+	if rec.State == core.StateReady && mounted(rec) {
+		b.Workspace = &Workspace{Type: config.WorkspaceEFS, MountPath: config.WorkspaceMountPath, Mode: "rw"}
 	}
 
 	return b

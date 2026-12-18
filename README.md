@@ -205,7 +205,7 @@ Two files, both in [`backend/configs`](backend/configs):
 | `issuers` | Trusted authorization servers and how their claims map to tenant, owner, tags and quota |
 | `policy` | Cedar policy files ([`configs/policies`](backend/configs/policies), [`examples/policies`](examples/policies)) |
 | `relay`, `aws` | KMS signing key, region, the data plane and maintenance roles |
-| `environments` | Named boxes and browsers: backend, AgentCore resource, lifetimes. A request picks one by name and can set nothing else |
+| `environments` | Named boxes and browsers: backend, AgentCore resource, lifetimes. A request picks one by name and can set nothing else (one exception, off by default: a signed workspace grant, [`docs/usage.md`](docs/usage.md#a-shared-workspace)) |
 | `search`, `toolsets`, `agents` | Domain lists, AgentCore Gateways, AgentCore Harnesses |
 | `quotas` | Concurrent boxes and browsers, search and agent rates, per quota key |
 | `e2b` | The E2B compatibility layer. Off by default |
@@ -240,6 +240,8 @@ Design facts about AgentCore were checked against the AWS documentation saved in
 | Runtime v2 boxes, `boxd`, shell and port proxies | Yes | Yes |
 | `BoxService.Shell` and `ExecuteCommandStream` over Connect WebSocket (2026-12-17) | Yes, and end to end through the real server into a local `boxd`, with the Go client and the three SDKs | No: not deployed, the Gateway route for the handshakes and a real Runtime v2 are untested |
 | Desktop image (`images/desktop`): `sanddesk`, the stream through a box port, the `desktop_*` MCP tools | Yes | Yes; the stream page in a headless browser against a local container only |
+| A box with an Amazon EFS access point mounted at `/workspace` (`boxd-init`, boxd 0.6.0; the flush before a stop, 0.7.0): the image side | Yes, and the privilege drop as root in a container | Yes on test runtimes (2026-12-18): the mount on the tools and the desktop image, files both ways with a pod in the cluster, the box user's attempts to leave its access point, credentials over time; the initialisation was sent by a test program, not by agentbox ([`images/base/README.md`](images/base/README.md#a-mounted-workspace)) |
+| A shared workspace through agentbox: the signed grant of `CreateBox`, credentials for one access point and their replacement, flush before stop | Yes: every refusal, the binding to the access token, replay, the name retry, the refresh schedule, the stopping state machine across a restart, logs without secrets | Yes on two test runtimes (2026-12-18), an in-process server with `ambient` credentials: mount, two projects kept apart, the refusals, credentials replaced twice in 20 minutes, a box stopped mid-write lost nothing it had handed to the kernel (flush 35 s for 1.3 GiB outstanding). Deployed to one cluster with the caller product's grants still off: there, only boxes without a grant and the refusals were checked; not run in `web_identity` mode or with two replicas ([`docs/architecture.zh.md` §12 item 26](docs/architecture.zh.md)) |
 | Browser, CDP proxy, Live View over DCV, human takeover, profiles | Yes | Yes |
 | Lifecycle: the reaper stopping idle boxes and browsers | Yes | Yes: an idle Code Interpreter session and an idle browser session were stopped, the quota released, both `TERMINATED` in AWS |
 | View page heartbeat, control returned when the page is gone | Yes | Yes; a hidden tab was simulated by a script, not a real background tab |

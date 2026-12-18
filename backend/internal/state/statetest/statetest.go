@@ -900,6 +900,44 @@ var dueCases = []testCase{
 		e.wantDue(r.ExpiresAt.Add(-time.Second), "active until just before ExpiresAt")
 		e.wantDue(r.ExpiresAt.Add(time.Second), "active, after ExpiresAt", r)
 	}},
+	{"ReadyWakes", func(t *testing.T, e *env) {
+		in := rec("owner-a", "quota-1", "main")
+		in.IdleTimeout = 10 * time.Minute
+		r := e.reserve(in, 0)
+		e.setState(r, core.StateReady)
+
+		// A ready record is due from WakeAt on, although it is neither
+		// expired nor idle, and whatever its activity.
+		wake := r.LastActive.Add(4 * time.Minute)
+		r = e.update(r, func(c *core.Record) { c.WakeAt = wake })
+
+		e.wantDue(wake.Add(-time.Second), "before WakeAt")
+		e.wantDue(wake.Add(time.Second), "after WakeAt", r)
+
+		if err := e.s.Touch(e.ctx, "owner-a", core.RecordBox, r.ID, wake.Add(-time.Minute)); err != nil {
+			t.Fatalf("Touch: %v", err)
+		}
+
+		e.wantDue(wake.Add(time.Second), "after WakeAt, touched", r)
+
+		// Moved on, it is due at the new instant; cleared, by its limits only.
+		later := wake.Add(3 * time.Minute)
+		r = e.update(e.get(r), func(c *core.Record) { c.WakeAt = later })
+		e.wantDue(wake.Add(time.Second), "after the old WakeAt")
+		e.wantDue(later.Add(time.Second), "after the new WakeAt", r)
+
+		r = e.update(e.get(r), func(c *core.Record) { c.WakeAt = time.Time{} })
+		e.wantDue(later.Add(time.Second), "WakeAt cleared")
+		e.wantDue(r.ExpiresAt.Add(time.Second), "WakeAt cleared, after ExpiresAt", r)
+
+		// A record that is not ready does not wake.
+		r = e.update(e.get(r), func(c *core.Record) {
+			c.WakeAt = wake
+			c.RetainUntil = c.ExpiresAt
+		})
+		e.setState(r, core.StateStopped)
+		e.wantDue(wake.Add(time.Second), "stopped, after WakeAt")
+	}},
 	{"IdleSurvivesUpdate", func(t *testing.T, e *env) {
 		in := rec("owner-a", "quota-1", "main")
 		in.IdleTimeout = 10 * time.Minute

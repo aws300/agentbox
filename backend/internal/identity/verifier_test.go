@@ -446,6 +446,28 @@ func TestTokenID(t *testing.T) {
 	}
 }
 
+// TestTokenHash: the principal carries the hash of the access token exactly
+// as the request sent it, in the "ath" form of RFC 9449 §4.2. It is what a
+// workspace grant names its token by.
+func TestTokenHash(t *testing.T) {
+	t.Parallel()
+
+	// The test vector of the grant contract.
+	if got := TokenHash("example.delegated-token.not-real"); got != "Dqqct3i0d1FQZ70aKPui9ayjHZJFJzKyc6B02ks_R98" {
+		t.Fatalf("TokenHash of the contract's vector = %s", got)
+	}
+
+	e := newEnv(t, nil)
+	a := e.sign(e.with(map[string]any{"jti": "a"}))
+	b := e.sign(e.with(map[string]any{"jti": "b"}))
+	pa, pb := e.mustVerifyRaw(a), e.mustVerifyRaw(b)
+
+	if pa.TokenHash != TokenHash(a) || pb.TokenHash != TokenHash(b) || pa.TokenHash == pb.TokenHash ||
+		len(pa.TokenHash) != 43 {
+		t.Fatalf("token hashes %q, %q", pa.TokenHash, pb.TokenHash)
+	}
+}
+
 func (e *env) mustVerifyRaw(token string) *core.Principal {
 	e.t.Helper()
 

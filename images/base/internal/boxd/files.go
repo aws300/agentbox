@@ -146,18 +146,18 @@ func (d *Daemon) writeFile(path string, body io.Reader) (uploaded, int, error) {
 
 	dir := filepath.Dir(rel)
 
-	err = d.root.MkdirAll(dir, 0o755)
+	err = d.ws().MkdirAll(dir, 0o755)
 	if err != nil {
 		return uploaded{}, fileStatus(err), publicFileError(err)
 	}
 
-	if st, err := d.root.Stat(rel); err == nil && st.IsDir() {
+	if st, err := d.ws().Stat(rel); err == nil && st.IsDir() {
 		return uploaded{}, http.StatusBadRequest, errors.New("path is a directory")
 	}
 
 	tmp := filepath.Join(dir, fmt.Sprintf(".boxd-upload-%d-%d", os.Getpid(), uploadSeq.Add(1)))
 
-	f, err := d.root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	f, err := d.ws().OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return uploaded{}, fileStatus(err), publicFileError(err)
 	}
@@ -168,11 +168,11 @@ func (d *Daemon) writeFile(path string, body io.Reader) (uploaded, int, error) {
 	}
 
 	if err == nil {
-		err = d.root.Rename(tmp, rel)
+		err = d.ws().Rename(tmp, rel)
 	}
 
 	if err != nil {
-		_ = d.root.Remove(tmp)
+		_ = d.ws().Remove(tmp)
 
 		return uploaded{}, fileStatus(err), publicFileError(err)
 	}
