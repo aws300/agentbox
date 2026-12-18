@@ -197,7 +197,15 @@ Set the stack parameter `WorkspaceFileSystemId`. It adds two things:
    made in the background. Inside the box only `boxd-init` answers them, and only with the
    box's own key. This is why a workspace needs `runtime.auth: iam`.
 
-If the file system has a resource policy, it must allow the mount role the same actions.
+A file system policy is not needed for the mount, and one may be present. In the file
+system's own account the mount role's identity policy is enough: the policy does not have to
+name the role (measured 2026-12-18, us-west-2, with a policy that allows mount-target clients,
+denies every client without an access point, and denies mount-target clients without TLS; the
+box image mounted its access point through EFS Endpoints, and another access point and the
+root were refused). The policy must not deny what the role uses: the four client actions
+above, through an access point, over EFS Endpoints. A file system in another account does
+need a policy that allows the role.
+
 In `assume_role` mode (and `ambient`) a session lasts one hour at most, so keep
 `credential_duration` at its default.
 
