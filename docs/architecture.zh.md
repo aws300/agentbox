@@ -999,7 +999,7 @@ agentbox/
 
 **已知缺口**
 
-- 挂载的工作目录没有上线：线上的 Runtime 还是旧镜像，线上环境没有 `workspace` 配置，挂载角色还只信任开发账号的管理角色。上线步骤见 `deploy/README.md` 的“A shared workspace”。
+- 挂载的工作目录已部署到 nxdev（2026-12-18：`tools` 和 `desktop` 两个环境开启，Runtime 换成带 `boxd-init` 的镜像），但调用方产品还没有开始签发授权。所以线上只验证了“不带授权照常创建”和各种拒绝；web_identity 模式下取挂载凭证、后台更换凭证和落盘，在线上还没有跑过。IAM 是手工改的：挂载角色不是 CloudFormation 建的，回收角色多了一条单独的内联策略；要纳入模板，见 `deploy/README.md` 的“A shared workspace”。
 - 挂载凭证更换失败和落盘超时只有日志和审计记录，没有指标（后端目前没有自己的指标）。
 - 挂了工作目录的箱子，更换凭证和落盘都靠后台身份调用 `InvokeAgentRuntime`，所以只支持 IAM 入站的 Runtime，回收角色要多一项权限。
 - 落盘只保护 agentbox 自己发起的停止。Runtime 自己崩溃，或 Runtime 的注册超时比配置里写的短时，没写完的数据会丢。
