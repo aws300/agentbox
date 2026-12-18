@@ -103,6 +103,9 @@ SDKs have both.
 - A stream lasts at most an hour (`max_stream_age`), needs its first message within 10 seconds
   (`first_message_timeout`), and is ended when you do not read its output for 30 seconds
   (`slow_reader`). Each reason is the first word of the error message.
+- A box that is stopping or stopped takes no new stream, like every other call. A stream that is
+  open when its box is stopped ends within a few seconds with `failed_precondition` and the word
+  `box_ended`, not as a shell or a command that ended by itself.
 
 ### Closing what you opened
 

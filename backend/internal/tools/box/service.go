@@ -82,6 +82,8 @@ type Service struct {
 	stopTimeout       time.Duration
 	poll              time.Duration
 	finishRenew       time.Duration
+	// endWatchEvery is how often an open stream checks that its box is ready.
+	endWatchEvery time.Duration
 
 	// The background steps of this replica (finish.go): bg is cancelled by
 	// Close, finishing holds the ids of the boxes being ended here.
@@ -157,6 +159,7 @@ func NewService(
 		stopTimeout:       defaultStopTimeout,
 		poll:              defaultPoll,
 		finishRenew:       finishRenew,
+		endWatchEvery:     endWatchEvery,
 	}
 
 	s.bg, s.bgCancel = context.WithCancel(context.Background())

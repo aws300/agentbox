@@ -3,6 +3,7 @@ package app_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -536,6 +537,131 @@ func TestBoxStreams(t *testing.T) {
 			t.Errorf("a Connect upgrade on a sandbox host: %v", err)
 		}
 	})
+
+	t.Run("the directory and the end of the box", func(t *testing.T) {
+		streamsAndTheBox(ctx, t, client, base, alice, b.id)
+	})
+}
+
+// streamsAndTheBox checks two things the streams share with the other calls
+// of a box. They start where commands start (the workspace of the box, which
+// is the mounted one when the box has a mount). And they end with their box:
+// stopping it ends an open shell and an open command with the word
+// box_ended, long before the watchdog of a stalled send. It stops the box.
+func streamsAndTheBox(
+	ctx context.Context, t *testing.T, client agentboxv1connect.BoxServiceClient, base, token, boxID string,
+) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(withToken(ctx, token), 60*time.Second)
+	defer cancel()
+
+	r := call(t, http.MethodPost, base+"/v1/boxes/"+boxID+":executeCommand", token, `{"command":"pwd -P"}`)
+
+	var dir string
+
+	for line := range strings.SplitSeq(string(r.body), "\n") {
+		var m struct {
+			Result struct {
+				Event struct {
+					Stdout string `json:"stdout"`
+				} `json:"event"`
+			} `json:"result"`
+		}
+
+		if json.Unmarshal([]byte(line), &m) == nil && m.Result.Event.Stdout != "" {
+			dir = strings.TrimSpace(m.Result.Event.Stdout)
+		}
+	}
+
+	if dir == "" {
+		t.Fatalf("ExecuteCommand pwd: %d %s", r.status, r.body)
+	}
+
+	// A command with standard input: where it starts, then left waiting.
+	cmd, err := client.ExecuteCommandStream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = cmd.Close() }()
+
+	if err = cmd.Send(execStart(boxID, "pwd -P; cat")); err != nil {
+		t.Fatal(err)
+	}
+
+	m, err := cmd.Receive()
+	if err != nil || strings.TrimSpace(m.GetEvent().GetStdout()) != dir {
+		t.Fatalf("ExecuteCommandStream starts in %q, %v; ExecuteCommand in %q", m.GetEvent().GetStdout(), err, dir)
+	}
+
+	// A shell: where it starts, then left open.
+	sh, err := client.Shell(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = sh.Close() }()
+
+	for _, in := range []*agentboxv1.ShellRequest{
+		{Input: &agentboxv1.ShellRequest_Start{Start: &agentboxv1.ShellStart{BoxId: boxID}}},
+		shellData("echo dir=$(pwd -P)=\n"),
+	} {
+		if err = sh.Send(in); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var printed strings.Builder
+
+	for !strings.Contains(printed.String(), "dir="+dir+"=") {
+		out, rerr := sh.Receive()
+		if rerr != nil {
+			t.Fatalf("the shell does not start in %q: %v\n%s", dir, rerr, printed.String())
+		}
+
+		printed.Write(out.GetData())
+	}
+
+	begin := time.Now()
+
+	if r = call(t, http.MethodPost, base+"/v1/boxes/"+boxID+":stop", token, "{}"); r.status != http.StatusOK {
+		t.Fatalf("stop: %d %s", r.status, r.body)
+	}
+
+	ends := map[string]func() error{
+		"Shell": func() error {
+			for {
+				if _, rerr := sh.Receive(); rerr != nil {
+					return rerr
+				}
+			}
+		},
+		"ExecuteCommandStream": func() error {
+			for {
+				if _, rerr := cmd.Receive(); rerr != nil {
+					return rerr
+				}
+			}
+		},
+	}
+
+	for name, end := range ends {
+		rerr := end()
+		if connect.CodeOf(rerr) != connect.CodeFailedPrecondition || !strings.Contains(rerr.Error(), "box_ended") {
+			t.Errorf("%s after the stop: %v, want failed_precondition box_ended", name, rerr)
+		}
+	}
+
+	if took := time.Since(begin); took > 10*time.Second {
+		t.Errorf("the streams ended %s after the stop", took)
+	}
+
+	// And a stopped box takes no new stream.
+	_, _, err = shellSession(ctx, client, token, boxID)
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Errorf("Shell on a stopped box: %v", err)
+	}
 }
 
 // sdkStreams runs the live stream test of each SDK of this repository against

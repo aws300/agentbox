@@ -383,19 +383,31 @@ func (s *Service) ExecuteCommand(ctx context.Context, boxID string, req CommandR
 		return core.Invalid("timeout must not be negative")
 	}
 
-	step := "execute_command"
-
-	if req.Input != nil {
-		if !t.caps.Stdin {
-			return stdinNotSupported(t.sess.Env.Name)
-		}
-
-		step = "execute_command_stream"
+	if req.Input == nil {
+		return s.call(ctx, t, core.ActionBoxExec, "execute_command", func(ctx context.Context) error {
+			return t.be.ExecuteCommand(ctx, t.sess, req, emit)
+		})
 	}
 
-	return s.call(ctx, t, core.ActionBoxExec, step, func(ctx context.Context) error {
+	if !t.caps.Stdin {
+		return stdinNotSupported(t.sess.Env.Name)
+	}
+
+	// A command that waits for input does not end by itself when the box is
+	// stopped under it: the call is cancelled then, and says why.
+	wctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+
+	w := s.watchEnd(t.sess.Record, func() { cancel(errBoxEnded) })
+	err = s.call(wctx, t, core.ActionBoxExec, "execute_command_stream", func(ctx context.Context) error {
 		return t.be.ExecuteCommand(ctx, t.sess, req, emit)
 	})
+
+	if w.stop() {
+		return boxEnded()
+	}
+
+	return err
 }
 
 // openFiles opens a box for a file operation.
@@ -543,7 +555,85 @@ func (s *Service) Shell(ctx context.Context, boxID string, size TermSize) (Shell
 		return nil, err
 	}
 
-	return &activeShell{ShellConn: conn, mark: s.marker(t.sess.Record)}, nil
+	sh := &activeShell{ShellConn: conn, mark: s.marker(t.sess.Record)}
+	// Closing the connection is what ends a read on it.
+	sh.watch = s.watchEnd(t.sess.Record, func() { _ = conn.Close() })
+
+	return sh, nil
+}
+
+// errBoxEnded is the cause of a stream that was ended because its box was.
+var errBoxEnded = errors.New("box: the box ended under an open stream")
+
+// boxEnded is what an open stream (a shell, a command with standard input)
+// ends with when its box is stopped: the reason word box_ended.
+func boxEnded() *core.Error {
+	return core.Unsupported("box_ended: the box was stopped while the stream was open")
+}
+
+// endWatchEvery is how often an open stream looks whether its box is still
+// ready. The box may be stopped through any replica.
+const endWatchEvery = 2 * time.Second
+
+// endWatch ends an open stream when its box is no longer ready.
+type endWatch struct {
+	s    *Service
+	rec  *core.Record
+	done chan struct{}
+	once sync.Once
+	wg   sync.WaitGroup
+}
+
+// watchEnd calls end, once, when the box of rec is found stopping, stopped
+// or gone. A box that is being stopped stops the processes of its user, and
+// a stream of one of them would otherwise end as if the process had ended by
+// itself, or not at all.
+func (s *Service) watchEnd(rec *core.Record, end func()) *endWatch {
+	w := &endWatch{s: s, rec: rec, done: make(chan struct{})}
+
+	w.wg.Go(func() {
+		tick := time.NewTicker(s.endWatchEvery)
+		defer tick.Stop()
+
+		for {
+			select {
+			case <-w.done:
+				return
+			case <-tick.C:
+			}
+
+			if w.ended() {
+				end()
+
+				return
+			}
+		}
+	})
+
+	return w
+}
+
+// ended reports whether the box is no longer ready, as the store has it now.
+// A store that does not answer says nothing.
+func (w *endWatch) ended() bool {
+	ctx, cancel := context.WithTimeout(w.s.bg, endWatchEvery)
+	defer cancel()
+
+	rec, err := w.s.store.Get(ctx, w.rec.OwnerKey, core.RecordBox, w.rec.ID)
+	if err != nil {
+		return core.IsCode(err, core.CodeNotFound)
+	}
+
+	return rec.State != core.StateReady
+}
+
+// stop ends the watch and reports whether the box has ended: asked once more
+// now, so that a stream the stop itself ended says so whichever came first.
+func (w *endWatch) stop() bool {
+	w.once.Do(func() { close(w.done) })
+	w.wg.Wait()
+
+	return w.ended()
 }
 
 // Port implements API.
@@ -638,16 +728,30 @@ func (s *Service) marker(rec *core.Record) func() {
 type activeShell struct {
 	ShellConn
 
-	mark func()
+	mark  func()
+	watch *endWatch
 }
 
+// Read returns what the shell prints. When the shell ends because its box
+// was stopped, the error is boxEnded and not the end of the shell.
 func (c *activeShell) Read(p []byte) (int, error) {
 	n, err := c.ShellConn.Read(p)
 	if n > 0 {
 		c.mark()
 	}
 
+	if err != nil && n == 0 && c.watch.stop() {
+		return 0, boxEnded()
+	}
+
 	return n, err //nolint:wrapcheck // a transparent wrapper: io.EOF must stay io.EOF
+}
+
+// Close ends the shell and the watch on its box.
+func (c *activeShell) Close() error {
+	c.watch.once.Do(func() { close(c.watch.done) })
+
+	return c.ShellConn.Close() //nolint:wrapcheck // a transparent wrapper
 }
 
 func (c *activeShell) Write(p []byte) (int, error) {

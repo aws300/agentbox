@@ -47,6 +47,10 @@ type fakeBackend struct {
 	opHook func()
 	// command, when set, answers ExecuteCommand instead of the fixed output.
 	command func(req CommandRequest, emit func(Event))
+	// commandCtx, when set, answers ExecuteCommand with the context of the call.
+	commandCtx func(ctx context.Context, req CommandRequest, emit func(Event)) error
+	// shell, when set, is the shell a shellBackend opens.
+	shell func() ShellConn
 
 	// vars are the environment variables of the last Start.
 	vars map[string]string
@@ -183,15 +187,19 @@ func (f *fakeBackend) ExecuteCode(_ context.Context, _ Session, req CodeRequest,
 	return nil
 }
 
-func (f *fakeBackend) ExecuteCommand(_ context.Context, _ Session, req CommandRequest, emit func(Event)) error {
+func (f *fakeBackend) ExecuteCommand(ctx context.Context, _ Session, req CommandRequest, emit func(Event)) error {
 	err := f.op()
 	if err != nil {
 		return err
 	}
 
 	f.mu.Lock()
-	command := f.command
+	command, commandCtx := f.command, f.commandCtx
 	f.mu.Unlock()
+
+	if commandCtx != nil {
+		return commandCtx(ctx, req, emit)
+	}
 
 	if command != nil {
 		command(req, emit)
@@ -266,7 +274,15 @@ type fakeShell struct{ io.ReadWriter }
 func (fakeShell) Resize(TermSize) error { return nil }
 func (fakeShell) Close() error          { return nil }
 
-func (shellBackend) Shell(context.Context, Session, TermSize) (ShellConn, error) {
+func (b shellBackend) Shell(context.Context, Session, TermSize) (ShellConn, error) {
+	b.mu.Lock()
+	shell := b.shell
+	b.mu.Unlock()
+
+	if shell != nil {
+		return shell(), nil
+	}
+
 	return fakeShell{}, nil
 }
 

@@ -350,6 +350,9 @@ func (h *Handler) shell(
 			switch {
 			case d.ctx.Err() != nil:
 				return d.err()
+			case errors.As(rerr, new(*core.Error)):
+				// The box was stopped: the reason, not the end of a shell.
+				return rpcError(rerr)
 			case !errors.Is(rerr, io.EOF):
 				return gone
 			}
@@ -370,6 +373,15 @@ func (h *Handler) shell(
 			case d.ctx.Err() != nil:
 				return d.err()
 			case errors.Is(err, errShellWrite):
+				// The reader knows why, when the box was stopped.
+				select {
+				case rerr := <-exited:
+					if errors.As(rerr, new(*core.Error)) {
+						return rpcError(rerr)
+					}
+				case <-time.After(shellGoneWait):
+				}
+
 				return gone
 			default:
 				return rpcError(err)
@@ -377,6 +389,10 @@ func (h *Handler) shell(
 		}
 	}
 }
+
+// shellGoneWait is how long a failed write waits for the reader's account of
+// why the shell is gone.
+const shellGoneWait = time.Second
 
 // errShellWrite is a write the shell of the box did not take.
 var errShellWrite = errors.New("box: the shell did not take the input")

@@ -409,6 +409,7 @@ IAM 侧的信任策略大致如下：
 - **带标准输入的命令**是 `BoxService.ExecuteCommandStream`：第一条消息是命令，之后是输入、关闭输入、信号（TERM 或 KILL）。只有带 `boxd` 的环境支持（能力 `stdin`）。其他环境返回 `failed_precondition`，消息以 `stdin_not_supported` 开头，调用方改用 `ExecuteCommand`。
 - **两条双向流的传输**：gRPC，或 Connect over WebSocket（Connect RFC 008，每次调用一条 WebSocket，地址就是接口路径）。浏览器和只有 HTTP/1.1 的链路用后者。令牌放在第一条消息里，不在握手请求和地址里。别的站点的页面发起的握手被拒绝，除非来源列在 `apis.webSocket.allowedOrigins`。
 - **流的三个限制**：一条流最长 1 小时（`max_stream_age`）；打开后 10 秒内要发第一条消息（`first_message_timeout`）；对端 30 秒读不走一条消息就结束这次调用（`slow_reader`），发送队列最多 32 条。读得慢的客户端因此占不住内存和协程。
+- **箱子停止时的流**：`stopping`（正在落盘）和 `stopped` 的箱子不接受新的终端和带输入的命令，和其他调用一样返回 `failed_precondition`。已经打开的流在箱子停止后结束，返回 `failed_precondition`，消息以 `box_ended` 开头。每条流每 2 秒查一次箱子的状态，流自己结束时再查一次，所以从哪个副本停止都一样，也不会把“被停止”报成“终端自己退出”。
 
 **具名箱子的创建、重试和回收**
 
