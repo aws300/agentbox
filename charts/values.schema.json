@@ -314,6 +314,31 @@
                     "properties": {
                       "desktop": {
                         "type": "boolean"
+                      },
+                      "code": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "python": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "command"
+                            ],
+                            "properties": {
+                              "command": {
+                                "type": "array",
+                                "minItems": 1,
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          },
+                          "timeout": {
+                            "type": "string"
+                          }
+                        }
                       }
                     }
                   }

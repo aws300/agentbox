@@ -578,6 +578,8 @@ func (d *Daemon) killAll() {
 	for _, p := range d.procs {
 		p.signal(syscall.SIGKILL)
 	}
+
+	d.killCode()
 }
 
 // signal signals the process group, so that children end with the process.

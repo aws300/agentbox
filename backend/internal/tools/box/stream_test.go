@@ -329,12 +329,19 @@ func TestOutboxEndsWithTheCall(t *testing.T) {
 		t.Fatalf("cause = %v", context.Cause(ctx))
 	}
 
-	// The queue has room, so a put may still succeed; it never waits.
-	for range 2 * testLimits().queue {
-		o.put(&one)
+	// While the queue has room a put may still succeed (both cases of its
+	// select are ready); it never waits, and a full queue always refuses.
+	refused := false
+
+	for range 100 * testLimits().queue {
+		if !o.put(&one) {
+			refused = true
+
+			break
+		}
 	}
 
-	if o.put(&one) {
+	if !refused {
 		t.Fatal("put kept queueing on a stream that has ended")
 	}
 

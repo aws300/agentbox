@@ -5,7 +5,7 @@ TAG      ?= latest
 PLATFORM ?= linux/arm64
 GO_VERSION ?= 1.27
 
-.PHONY: help gen test test-root build image
+.PHONY: help gen test test-root build image image-data
 
 help: ## List the targets.
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
@@ -25,3 +25,6 @@ build: ## Build boxd and boxd-init for the host.
 
 image: ## Build the image for $(PLATFORM).
 	docker buildx build --platform $(PLATFORM) -t $(IMAGE):$(TAG) .
+
+image-data: ## Build the data variant (Python with the packages of requirements-data.txt).
+	docker buildx build --platform $(PLATFORM) --build-arg PYTHON_DATA=true -t $(IMAGE):$(TAG)-python3-data .

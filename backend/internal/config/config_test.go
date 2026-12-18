@@ -178,3 +178,75 @@ environments:
 		t.Fatalf("the documented keys: %v", err)
 	}
 }
+
+// An interpreter is off unless a language is configured; configured, it
+// needs the daemon that keeps it and a command to start it.
+func TestCodeConfig(t *testing.T) {
+	t.Parallel()
+
+	withCode := func(change func(*config.Environment)) *config.Config {
+		cfg := workspaceConfig(t, config.WorkspaceEnv{})
+		env := &cfg.Environments[len(cfg.Environments)-1]
+		env.Runtime.Code = config.CodeEnv{Python: &config.CodeLanguage{Command: []string{"python3"}}}
+
+		if change != nil {
+			change(env)
+		}
+
+		return cfg
+	}
+
+	cfg := workspaceConfig(t, config.WorkspaceEnv{})
+	if err := cfg.Validate(); err != nil || cfg.Environments[len(cfg.Environments)-1].Runtime.Code.Enabled() {
+		t.Fatalf("no interpreter configured: %v", err)
+	}
+
+	cfg = withCode(func(e *config.Environment) { e.Runtime.Code.Timeout = config.Duration(time.Hour) })
+	if err := cfg.Validate(); err != nil || !cfg.Environments[len(cfg.Environments)-1].Runtime.Code.Enabled() {
+		t.Fatalf("an interpreter: %v", err)
+	}
+
+	bad := map[string]func(*config.Environment){
+		"the command mode":      func(e *config.Environment) { e.Runtime.Daemon = "command" },
+		"no command":            func(e *config.Environment) { e.Runtime.Code.Python.Command = nil },
+		"an empty command":      func(e *config.Environment) { e.Runtime.Code.Python.Command = []string{" "} },
+		"a time limit over 1 h": func(e *config.Environment) { e.Runtime.Code.Timeout = config.Duration(2 * time.Hour) },
+		"a negative time limit": func(e *config.Environment) { e.Runtime.Code.Timeout = config.Duration(-time.Second) },
+	}
+
+	for name, change := range bad {
+		if withCode(change).Validate() == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+
+	// As a document: the keys are the documented ones, and no other.
+	doc := `
+server: {public_url: "https://agentbox.example.com"}
+issuers: []
+aws: {region: us-west-2, credential_mode: ambient}
+environments:
+  - name: tools
+    backend: runtime
+    runtime:
+      arn: "arn:x"
+      daemon: boxd
+      daemon_port: 8000
+      allowed_ports: [8000]
+      code:
+        python: {command: [python3]}
+        timeout: 10m
+`
+
+	// The rest of the document is not a whole configuration; none of what
+	// is said about it is about the interpreter.
+	_, err := config.Parse([]byte(doc))
+	if err != nil && (strings.Contains(err.Error(), "code") || strings.Contains(err.Error(), "not found")) {
+		t.Fatalf("the documented keys: %v", err)
+	}
+
+	_, err = config.Parse([]byte(doc + "        javascript: {command: [node]}\n"))
+	if err == nil || !strings.Contains(err.Error(), "javascript") {
+		t.Errorf("a language that is not offered: %v", err)
+	}
+}

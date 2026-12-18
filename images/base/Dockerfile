@@ -80,6 +80,31 @@ RUN groupadd --gid 1000 box \
  && mkdir -p /workspace \
  && chown box:box /workspace
 
+# PYTHON_DATA=true makes the data variant: Python with the pinned packages of
+# requirements-data.txt (numpy, pandas, matplotlib, scipy, scikit-learn,
+# office and PDF documents, HTTP, HTML), for an environment that runs code
+# (README.md, "Code"). They live in a virtual environment that is first on
+# PATH, so `python3` and `pip` of a box are its own and the system's Python,
+# which the mount helper runs on, stays as Debian ships it. The environment
+# belongs to the user of the box: `pip install` works, for that box. About
+# 200 MB more, compressed.
+ARG PYTHON_DATA=false
+COPY requirements-data.txt warmup-data.py /usr/local/share/boxd/
+RUN set -eu; \
+    [ "${PYTHON_DATA}" = "true" ] || exit 0; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends python3 python3-venv; \
+    rm -rf /var/lib/apt/lists/*; \
+    python3 -m venv /opt/python; \
+    /opt/python/bin/pip install --no-cache-dir --only-binary=:all: --no-deps \
+      -r /usr/local/share/boxd/requirements-data.txt; \
+    /opt/python/bin/pip check; \
+    chown -R box:box /opt/python; \
+    # As the box runs it: no display, and the font list of matplotlib is made
+    # here, not by the first chart of every box.
+    su box -s /bin/sh -c 'cd /tmp && HOME=/home/box MPLBACKEND=Agg \
+      /opt/python/bin/python3 /usr/local/share/boxd/warmup-data.py --check'
+
 COPY --from=build /out/boxd /out/boxd-init /usr/local/bin/
 
 # The image starts as root and stays so for one program: boxd-init, process
@@ -89,8 +114,16 @@ COPY --from=build /out/boxd /out/boxd-init /usr/local/bin/
 # with another user boxd-init becomes boxd at once and the image cannot mount.
 USER root
 WORKDIR /workspace
+# MPLBACKEND: a box has no display; matplotlib draws into files.
+# BOXD_WARMUP_COMMAND: what the build warmup hook of the runtime runs
+# (README.md, /warmup). In the data variant it reads the packages once, which
+# is what makes the first import of a box take a second and not half a
+# minute; create the runtime with the hook. Without the packages, nothing.
 ENV HOME=/home/box \
+    BOXD_WARMUP_COMMAND="[ ! -x /opt/python/bin/python3 ] || /opt/python/bin/python3 /usr/local/share/boxd/warmup-data.py" \
     SHELL=/bin/bash \
+    PATH=/opt/python/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    MPLBACKEND=Agg \
     BOXD_ROOT=/workspace \
     BOXD_CONTRACT_ADDR=0.0.0.0:8080 \
     BOXD_BOX_ADDR=0.0.0.0:8000

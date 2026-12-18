@@ -3,6 +3,8 @@ package config
 import (
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 )
 
 // Backends of an environment.
@@ -86,7 +88,35 @@ type RuntimeEnv struct {
 	// the sanddesk command (images/desktop). Boxes of the environment then
 	// get the desktop_* tools. Off by default.
 	Desktop bool `yaml:"desktop"`
+	// Code makes the boxes of the environment run code (ExecuteCode) in a
+	// session that keeps its state between calls, like the interpreter of
+	// a Code Interpreter environment. It needs daemon: boxd with boxd 0.8.0
+	// or later, and the interpreter in the image. Off unless a language is
+	// configured.
+	Code CodeEnv `yaml:"code"`
 }
+
+// CodeEnv configures ExecuteCode of a runtime environment.
+type CodeEnv struct {
+	// Python, when set, is the Python interpreter of the image.
+	Python *CodeLanguage `yaml:"python"`
+	// Timeout bounds one execution: it is interrupted after it. Default
+	// 300s, at most 3600s, like a command.
+	Timeout Duration `yaml:"timeout"`
+}
+
+// CodeLanguage is how one language is run.
+type CodeLanguage struct {
+	// Command is the interpreter and its arguments, e.g. ["python3"]. It
+	// runs as the user of the box, in the working directory of commands.
+	Command []string `yaml:"command"`
+}
+
+// Enabled reports whether the environment runs code.
+func (c *CodeEnv) Enabled() bool { return c.Python != nil }
+
+// maxCodeTimeout is the longest one execution may take.
+const maxCodeTimeout = time.Hour
 
 // BrowserEnv selects the Browser resource.
 type BrowserEnv struct {
@@ -174,6 +204,18 @@ func (r *RuntimeEnv) validate(at string) error {
 
 	if r.Desktop && r.Daemon != "boxd" {
 		errs = append(errs, fmt.Errorf("%s.desktop needs daemon: boxd", at))
+	}
+
+	if r.Code.Enabled() && r.Daemon != "boxd" {
+		errs = append(errs, fmt.Errorf("%s.code needs daemon: boxd", at))
+	}
+
+	if p := r.Code.Python; p != nil && (len(p.Command) == 0 || strings.TrimSpace(p.Command[0]) == "") {
+		errs = append(errs, fmt.Errorf("%s.code.python.command is required, e.g. [python3]", at))
+	}
+
+	if t := r.Code.Timeout.D(); t < 0 || t > maxCodeTimeout {
+		errs = append(errs, fmt.Errorf("%s.code.timeout: at most %s", at, maxCodeTimeout))
 	}
 
 	for _, p := range r.Ports {

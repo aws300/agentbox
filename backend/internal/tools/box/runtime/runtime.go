@@ -192,6 +192,8 @@ func (b *Backend) Capabilities(env *config.Environment) box.Capabilities {
 		caps.Shell = true
 		caps.Stdin = true
 		caps.Ports = append([]int(nil), env.Runtime.Ports...)
+		// Only when the environment names an interpreter of its image.
+		caps.ExecuteCode = env.Runtime.Code.Enabled()
 	}
 
 	return caps
@@ -361,9 +363,30 @@ func (b *Backend) Probe(ctx context.Context, s box.Session) (bool, error) {
 	return true, nil
 }
 
-// ExecuteCode implements box.Backend: Runtime v2 has no stateful interpreter.
-func (b *Backend) ExecuteCode(context.Context, box.Session, box.CodeRequest, func(box.Event)) error {
-	return core.Unsupported("this environment runs commands, not code; use the code environment for Python and JavaScript")
+// ExecuteCode implements box.Backend. An environment whose image has an
+// interpreter and says so (runtime.code) runs the code in the session boxd
+// keeps for the box (code.go); the others have none.
+func (b *Backend) ExecuteCode(ctx context.Context, s box.Session, req box.CodeRequest, emit func(box.Event)) error {
+	if daemonOf(s.Env) != daemonBoxd || !s.Env.Runtime.Code.Enabled() {
+		return core.Unsupported("this environment runs commands, not code; use the code environment for Python and JavaScript")
+	}
+
+	if emit == nil {
+		emit = func(box.Event) {}
+	}
+
+	// Python is the one language with a session in the box.
+	if req.Language != box.LangPython {
+		return core.Unsupported(
+			"language_not_supported: environment %q runs python only; run %s with a command", s.Env.Name, req.Language)
+	}
+
+	d, err := b.daemon(ctx, s)
+	if err != nil {
+		return err
+	}
+
+	return d.code(ctx, s.Env.Runtime.Code.Python.Command, s.Env.Runtime.Code.Timeout.Or(defaultCommandTimeout), req, emit)
 }
 
 // ExecuteCommand implements box.Backend. The command is never replayed.

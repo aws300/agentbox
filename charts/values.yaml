@@ -215,6 +215,15 @@ agentbox:
     # image has a desktop (images/desktop) sets runtime.desktop: true; its boxes then get the
     # desktop_* tools.
     #
+    # A runtime environment with `daemon: boxd` whose image has Python (images/base 0.8.0 or
+    # later) can run code, not only commands: its boxes then answer ExecuteCode and the
+    # box_execute_code tool in one Python session per box that keeps variables and imports
+    # between calls (docs/usage.md, "Code in a custom image"). Off unless the environment has:
+    #   runtime:
+    #     code:
+    #       python: {command: [python3]}      # the interpreter of the image and its arguments
+    #       timeout: 300s                     # one execution is interrupted after it (max 1h)
+    #
     # A runtime environment with `daemon: boxd` and `auth: iam` can also mount a shared project
     # directory at /workspace, for a caller product that signs a workspace grant per box
     # (docs/usage.md, "A shared workspace"). Off unless the environment has:

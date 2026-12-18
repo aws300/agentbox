@@ -58,6 +58,7 @@ and 2026-12-18 (us-west-2); what was measured is at the end of this page.
 | Read a file | `GET /files?path=…` (binary safe) |
 | Write a file | `POST /files?path=…` with `application/octet-stream`, or `multipart/form-data` with `file` parts |
 | Interactive shell | `GET /shell?cols=…&rows=…` (WebSocket). Binary frames are terminal bytes; a text frame `{"type":"resize","cols":120,"rows":40}` resizes |
+| Run code in the interpreter of the box | `POST /code` ("Code" below). Since boxd 0.8.0 |
 | Health | `GET /health` → 204 |
 | Set environment variables | `POST /init` with `{"envVars": {"NAME": "value"}}` → 204. They apply to every process and shell started afterwards; a later call overrides the names it gives and keeps the others. agentbox calls it when a box is created with variables |
 
@@ -78,7 +79,45 @@ Three request headers steer boxd. agentbox sets them and removes any a caller se
 The E2B compatibility layer of agentbox forwards the official E2B SDKs to this protocol
 (`docs/e2b-subset.md`): the process and filesystem services, `/files` and `/health`, never
 `/init` or `/shell`. Set `e2b.envd_version: "0.5.7"` for this image: boxd serves what the SDKs
-use up to that envd version and nothing newer.
+use up to that envd version and nothing newer. `/code` is not forwarded either.
+
+### Code
+
+Since boxd 0.8.0. `POST /code` runs Python in one interpreter that boxd keeps for the box, so
+what one call defines (variables, imports, functions) is there for the next. agentbox calls it for
+`BoxService.ExecuteCode` and the `box_execute_code` tool when the environment says which
+interpreter the image has (`runtime.code`, "Register the environment" below).
+
+```
+POST /code  {"language":"python","command":["python3"],"code":"…","clearContext":false,"timeoutSeconds":300}
+
+200 application/x-ndjson, one JSON object per line, output as it is printed:
+  {"stdout":"<base64>"}   {"stderr":"<base64>"}   {"keepalive":true}
+  {"exit":{"code":0,"error":"","restarted":false,"seconds":0.12}}        the last line
+
+400 a request that is not one (no code, code over 1 MiB, a time limit over 3600 s)
+422 {"code":"language_not_supported","message":"…"}        only python
+422 {"code":"interpreter_not_available","message":"…"}     the command is not in the image
+```
+
+| | |
+| --- | --- |
+| The interpreter | `command`, started on the first call, as the user `box`, in the workspace (the directory commands start in). One per box. Its standard input is `/dev/null` |
+| The code | Travels in the request and is handed to the interpreter over a pipe. It is never written to a file: nothing appears in the workspace or in `/tmp` |
+| State | Kept from call to call. `clearContext: true` starts a new interpreter before the code runs. A new interpreter is also started when the old one died or `command` changed |
+| The last expression | Its value is printed (`repr`), as in a notebook, unless it is `None`. `_` holds it |
+| An exception | The traceback on standard error, exit code 1. The state stays |
+| `sys.exit(n)` | Ends the call with exit code `n`, not the interpreter. The state stays |
+| The time limit | `timeoutSeconds` (default 300, at most 3600). The code is interrupted (`KeyboardInterrupt`): exit code -1, `error` "timed out after …", the state stays. Code that does not stop within 3 s is killed with everything it started; the next call gets a new interpreter and the exit says `"restarted":true`. The same happens when the caller goes away |
+| Output | Standard output and standard error apart, in order within each, sent as it is printed. Children of the code write to the same two streams. At most 8 MiB per call; the rest is dropped and standard error ends with `[output truncated after 8388608 bytes]` |
+| One at a time | Calls of one box run one after another |
+| Charts | `MPLBACKEND=Agg` is set: matplotlib draws without a display. `plt.show()` shows nothing; save the figure (`plt.savefig("chart.png")`) and read the file with `GET /files` |
+| Activity | A box is busy while code runs, not while an interpreter waits for the next call |
+| The end | The interpreter and what it started end with the box, and before a mounted workspace is flushed |
+
+Not there, compared with a notebook kernel: IPython magics (`%pip`, `!ls`), rich results (an
+image or a table as the value of a cell), `input()`, and `await` at the top level. Install a
+package with a command (`pip install …`), or from code with `subprocess`.
 
 ### Processes that outlive their call
 
@@ -348,7 +387,31 @@ docker buildx build --platform linux/arm64 \
 
 # Without amazon-efs-utils (about 30 MB less, compressed): the image refuses a workspace
 docker buildx build --platform linux/arm64 --build-arg WITH_EFS=false -t agentbox-base .
+
+# The data variant: Python with pinned packages, for an environment that runs code
+make image-data                    # --build-arg PYTHON_DATA=true, tag <TAG>-python3-data
 ```
+
+**The data variant** (`PYTHON_DATA=true`) is for an environment whose boxes run code ("Code"
+above) the way a Code Interpreter box does: an agent expects pandas and matplotlib to be there.
+
+- The packages are those of [`requirements-data.txt`](requirements-data.txt), every one pinned,
+  dependencies included: numpy, pandas, scipy, matplotlib, seaborn, scikit-learn, sympy, networkx,
+  pillow, openpyxl, xlrd, XlsxWriter, python-docx, python-pptx, pypdf, pdfplumber, requests,
+  httpx, beautifulsoup4, lxml, PyYAML, Jinja2, tabulate, tqdm. Left out for their size: pyarrow,
+  polars, duckdb, statsmodels, plotly (so pandas reads no Parquet). Code Interpreter has about
+  280 packages; this is the part agents use most, not a copy.
+- They are in a virtual environment, `/opt/python`, first on `PATH`: `python3` and `pip` of a
+  command, of the shell and of `runtime.code` are its own. The system's Python, which the mount
+  helper runs on, stays as Debian ships it. The environment belongs to `box`, so `pip install`
+  works in a box, for that box.
+- `MPLBACKEND=Agg` is set in the image: matplotlib draws into files, also in a command.
+- `BOXD_WARMUP_COMMAND` runs [`warmup-data.py`](warmup-data.py), which imports the packages and
+  uses the common ones once. **Create the runtime with the `/warmup` hook.** Measured: the first
+  import of numpy, pandas, scipy, scikit-learn, pillow, openpyxl, requests and matplotlib in a
+  new box took 29.5 s without what the hook reads, and 1.8 to 3.7 s with it.
+- The build fails when a pin does not install from a wheel, when `pip check` finds a conflict, or
+  when the warmup script cannot import a package or draw a chart as `box`.
 
 The image must match the CPU architecture of the runtime: ARM64 unless the runtime was created
 with x86_64 ([HTTP protocol contract](../../reference/sources/aws-agentcore-devguide/runtime-http-protocol-contract.md)).
@@ -365,7 +428,7 @@ amazon-efs-utils 4.0.1 comes from AWS's package repository for Debian 13
 (`amazon-efs-utils.aws.com`); the build checks the repository's signing key against a digest in
 the Dockerfile and fails when it changed. It brings Python 3, so `EXTRA_PACKAGES=python3` is no
 longer needed for the port preview below. Compressed size in Amazon ECR: 79.0 MB without it,
-109.5 MB with it (232 MB and 327 MB unpacked).
+109.5 MB with it (232 MB and 327 MB unpacked), 308.3 MB for the data variant.
 
 ## Push to Amazon ECR
 
@@ -378,7 +441,7 @@ aws ecr create-repository --repository-name agentbox/base --region "$REGION"
 aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$ECR"
 
 docker buildx build --platform linux/arm64 --provenance=false \
-  -t "$ECR/agentbox/base:0.7.0" --push .
+  -t "$ECR/agentbox/base:0.8.0" --push .
 ```
 
 `--provenance=false` pushes one image manifest instead of an index with an attestation; that is
@@ -470,7 +533,7 @@ cat > runtime.json <<JSON
 {
   "agentRuntimeName": "agentbox_base",
   "agentRuntimeArtifact": {
-    "containerConfiguration": { "containerUri": "$ECR/agentbox/base:0.7.0" }
+    "containerConfiguration": { "containerUri": "$ECR/agentbox/base:0.8.0" }
   },
   "roleArn": "arn:aws:iam::$ACCOUNT:role/agentbox-runtime-execution",
   "platformVersion": "V2",
@@ -518,9 +581,17 @@ environments:
       ports: [8081]              # reachable through the sandbox domain
       workdir: /workspace
       pass_identity: false
+      code:                      # optional: the boxes also run code ("Code" above)
+        python: {command: [python3]}
+        timeout: 300s            # one call; default 300s, at most 1h
     max_session_ttl: 8h
     default_idle_timeout: 15m
 ```
+
+`code` needs `daemon: boxd`, boxd 0.8.0 or later and the interpreter in the image. With it a box
+reports `capabilities.execute_code` and agents get `box_execute_code` for it. With `code` on an
+image that has no `/code` or no such command, the call is answered `FAILED_PRECONDITION` with
+`interpreter_not_available`; nothing else of the box is affected.
 
 | `daemon` | Commands | Files | Shell | Ports | Needs in the image |
 | --- | --- | --- | --- | --- | --- |
@@ -547,6 +618,16 @@ disk.
   to the same session endpoint address, is answered by a new, empty session; the endpoint did not
   answer 404. agentbox detects it (a marker file in `command` mode, the session header in `boxd`
   mode) and ends the box.
+- **Code** (boxd 0.8.0, image `0.8.0-python3-data`, 2026-12-18, on the test runtime
+  `agentbox_tools_mnt` with the `/warmup` hook, the server run locally against it). Creating a box
+  took 1.7 to 2.5 s (1.6 to 1.8 s with the 109.5 MB image `0.7.0` on the same runtime the same
+  hour: the 200 MB of packages do not show). The first call of a box, which starts the
+  interpreter, took 0.09 to 0.17 s; later calls about 35 ms. The interpreter is Python 3.13.5 as
+  uid 1000 in `/workspace`. State across calls, an exception (exit 1, state kept), the time limit
+  (5 s: interrupted after 5.04 s, state kept), `clear_context`, a chart saved as PNG and read back
+  through `ReadFiles` (19,019 bytes) and an `.xlsx` written by pandas all passed. Not measured: a
+  box with a mounted workspace (code starts in the same directory as commands, which is the mount
+  point), and the live `tools` runtime.
 - **`command` mode output.** One event per line. A command that prints fast gets some lines out
   of order (about 90 of 200,000), and output still in the pipe when the command exits is lost
   (up to 64 KiB). agentbox reads files as one line with a checksum and pauses 0.2 s after a

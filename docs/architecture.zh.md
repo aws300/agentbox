@@ -384,7 +384,7 @@ IAM 侧的信任策略大致如下：
 | 后端 | Code Interpreter | Runtime v2 |
 | 镜像 | AWS 固定 | 自己的容器，不超过 10 GB |
 | 资源 | 2 vCPU / 8 GB，10 GB 磁盘 | 默认 2 vCPU / 8 GB，最高 8 vCPU / 32 GB |
-| 带状态的代码执行 | 有（Python、JS/TS） | 无 |
+| 带状态的代码执行 | 有（Python、JS/TS） | 环境配了 `runtime.code` 才有，只有 Python（见下面“自定义环境里执行代码”） |
 | 命令执行 | 有 | 有，单条最长 3600 秒 |
 | 命令的标准输入 | 无 | 有，要镜像里有 `boxd`（`BoxService.ExecuteCommandStream`） |
 | 交互终端 | 无 | 有，每次连接最长 1 小时，每个 Runtime 同时最多 10 个 |
@@ -399,6 +399,7 @@ IAM 侧的信任策略大致如下：
 - **分开三个标识。** 对外的 `box_id` 由 agentbox 随机生成。Code Interpreter 的创建幂等令牌 `clientToken` 也由 agentbox 生成，创建成功后保存 AWS 返回的 `sessionId`。Runtime v2 的 `runtimeSessionId` 由 agentbox 生成并保存。后续 AWS 请求只读取服务端记录，调用方给的箱名不作下游标识。[创建解释器会话](../reference/sources/aws-agentcore-api/API_StartCodeInterpreterSession.md) · [调用 Runtime](../reference/sources/aws-agentcore-api/API_InvokeAgentRuntime.md)
 - **网络是环境的属性。** 默认环境没有出网。需要公网或 VPC 的，管理员另建环境，由策略决定谁能用。
 - **箱内协议采用 E2B 的 envd 接口**（进程服务、文件系统服务、`/files`）。首版实现走了下一条里的第一条退路：基础镜像里只有一个进程 `boxd`（`images/base`），它既满足 Runtime 的容器约定，也自己实现 envd 接口的子集。`/init`、`Process/Connect`、`Process/StreamInput` 和文件监听没有实现。`boxd` 的文件接口限制在工作区（`/workspace`）；镜像可以用 `BOXD_EXTRA_FILE_ROOTS` 另外指定目录，那里只能读和删普通文件，默认没有，桌面镜像指定了 `/tmp`。命令随调用结束；只有经 E2B 入口启动的命令在调用方断开后继续运行（`boxd` 0.4.0，按 envd 的做法，到命令的超时、被杀或箱子结束为止）。`boxd` 是容器的 1 号进程，0.5.0 起回收已结束的孤儿进程。三项的细节在 `images/base/README.md`。环境也可以不带守护进程，命令和文件都走 `InvokeAgentRuntimeCommand`（配置项 `runtime.daemon: command`，默认）。理由见 `e2b-compat-evaluation.zh.md` §6.2。
+- **自定义环境里执行代码**（boxd 0.8.0 起）：环境写了 `runtime.code.python.command`（例如 `[python3]`）后，这个环境的箱子也能执行代码，能力里 `execute_code` 为真。做法是 `boxd` 为每个箱子留一个 Python 进程，每次调用把代码交给它执行，所以变量和导入在多次调用之间保留，和 Code Interpreter 一样。代码随请求经管道传入，不写文件，工作目录里不会多出东西。进程以箱子用户运行，起始目录就是命令的起始目录（挂载了共享目录时是 `/workspace`）。单次调用有时限（`runtime.code.timeout`，默认 300 秒，最长 1 小时），到时先中断代码，状态保留；3 秒内停不下来才杀掉进程，下次调用换新进程。单次输出最多 8 MiB。同一个箱子的调用排队执行。进程只在执行代码时算箱子在忙，空等不算，所以不影响空闲回收；箱子停止或落盘前它随其他进程一起结束。其他语言返回 `FAILED_PRECONDITION`，原因词 `language_not_supported`；镜像里没有解释器返回 `interpreter_not_available`。与 Code Interpreter 的差别列在 [`usage.md`](usage.md)“Code in a custom image”。
 - **挂载的工作目录**（boxd 0.6.0 起；0.7.0 起支持停止前落盘）：`/workspace` 默认是箱子自己的磁盘。创建箱子的初始化请求可以带一个 EFS 访问点和一份只对这个访问点有效的临时凭证，镜像把它挂到 `/workspace`，读写立即和其他挂同一访问点的客户端互通。镜像的 1 号进程是 `boxd-init`，以 root 运行，只做这一次固定的挂载；`boxd` 和箱内所有命令仍是 uid 1000，没有任何特权，不能卸载、重挂或挂别的访问点。一个箱子只在第一次初始化时决定挂不挂、挂哪个，之后不能改。挂载失败时初始化返回带错误码的结果，不会退回本地目录。Runtime 仍是公网模式，挂载经 EFS Endpoints 的 443 端口。请求格式、错误码、哪些程序以 root 运行、凭证放在哪里，见 `images/base/README.md` 的“A mounted workspace”。agentbox 一侧怎么决定挂哪个访问点，见下面的“挂载授权”。
 - **已知风险**：AWS 的示例注明原版 envd 目前在 V2 上启动不了命令。跑不通时有两条退路：自己实现同一份接口定义的子集；或者命令改走 `InvokeAgentRuntimeCommand`，它不需要守护进程，但没有进程句柄和标准输入。
 - **会话端点**（已核实）：创建 Runtime 时用 `allowedPorts` 声明端口，每个会话得到一个地址，其他端口写成 `https://<端口>--<会话端点ID>.<服务域名>`。支持流式、gRPC 和 WebSocket。每个请求都要 SigV4 或 JWT 认证，只有公网入口。
@@ -622,7 +623,7 @@ Web Search 也可以作为 Gateway 的连接器接入。第一版直接调 API�
 | 工具 | 说明 |
 |---|---|
 | `box_create`、`box_stop` | 通用入口按已获准的环境创建或按箱子 ID 停止。专用箱子入口只允许操作已绑定的箱子 |
-| `box_execute_code` | 在箱子里执行 Python、JS/TS。仅环境 `code` |
+| `box_execute_code` | 在箱子里执行代码，同一个箱子的多次调用共用变量。环境 `code` 支持 Python、JS/TS；配了 `runtime.code` 的自定义环境只支持 Python |
 | `box_execute_command` | 执行 shell 命令 |
 | `box_write_files`、`box_read_files`、`box_list_files`、`box_remove_files` | 文件操作 |
 | `desktop_screenshot` | 给箱子的桌面截图，以图片内容返回，不缩放。仅带桌面的环境 |
@@ -939,6 +940,19 @@ agentbox/
     没有测的：VPC 模式的 Runtime、跨账号或跨区域的文件系统、一个访问点上同时挂很多箱子、web_identity 和 assume_role 模式下取挂载凭证（实测用的是 `ambient`）、CloudFormation 新建的挂载角色、落盘超过 35 秒（`InvokeAgentRuntime` 能否撑满 300 秒未知）、两个副本下落盘途中杀掉一个副本（只有单元测试）、Runtime 自己崩溃时的数据。
 27. 终端和带输入的命令改成 Connect over WebSocket 之后（2026-12-17）**没有在真实部署上测过**。本机测过：真实的服务进程加本地 `boxd`，Go 客户端和三个 SDK 都通。没测的有三项：网关是否把这两个接口的握手请求（带 `Upgrade: websocket`）送到 HTTP/1.1 端口，同路径的 gRPC 和 Connect 请求是否仍走 h2c 端口；网关的空闲超时会不会切断安静的终端（服务端每 30 秒发一次 ping）；真实 Runtime v2 上的 `boxd`。**2026-12-18 部署到 nxdev 后实测**：两个接口经网关可用；安静的终端在 60 秒时被 AgentCore 的会话端点正常关闭，已用保活消息修复（§6.1），修复后 `tools` 和 `desktop` 的终端安静 150 秒仍可用，带输入的命令安静 150 秒正常结束；空闲超时 60 秒的箱子在终端开着时不被回收，终端关闭 80 秒后被回收。
 
+28. 自定义环境执行代码（2026-12-18）**没有在线上部署测过**。本机测过：真实的服务进程加本地 `boxd` 和真实的 Python。在测试用的 Runtime（`agentbox_tools_mnt`，镜像 `base:0.8.0-python3-data`，带预热钩子）上用本机启动的服务测过：
+
+    | 项目 | 结果 |
+    |---|---|
+    | 镜像大小（ECR 压缩后） | 308.3 MB；原镜像 `0.7.0-python3` 是 109.5 MB |
+    | 创建箱子 | 1.7 到 2.5 秒；同一个 Runtime 换镜像前是 1.6 到 1.8 秒 |
+    | 箱子里第一次调用（启动解释器） | 0.09 到 0.17 秒，之后每次约 35 毫秒 |
+    | 第一次导入 numpy、pandas、scipy、scikit-learn、matplotlib 等 | 有预热 1.8 到 3.7 秒；没有预热 29.5 秒 |
+    | 状态保留、异常、时限（5 秒）、清空状态 | 通过 |
+    | matplotlib 画图存成 PNG，再用读文件接口取回 | 通过，19,019 字节 |
+
+    没测的：线上的 `tools` Runtime 和 Helm 发布都没有改；挂载了共享目录的箱子里执行代码；常驻的 Python 进程占多少内存（每个执行过代码的箱子有一个，直到箱子结束）。
+
 ---
 
 ## 13. 资料来源
@@ -1029,3 +1043,4 @@ agentbox/
 - E2B Desktop SDK（Python 和 JS）对桌面镜像 0.1.8 可用：`screenshot()`、`launch()`、`open()`、`resolution`、带密钥的画面流、单窗口画面流、`stop()` 后再 `start()` 都已通过。仍不通：默认端口 6080 的地址（调用成功，地址打不开）、`dpi`。原因和逐条结果见 `e2b-compat-evaluation.zh.md` §8.2。
 - `boxd` 0.5.0 起回收已结束的孤儿进程，进程表里不再留僵尸进程。0.5.0 里它是容器的 1 号进程；0.6.0 起 1 号进程是 `boxd-init`，`boxd` 把自己设为子进程收养者，回收的做法不变。它只回收不是自己启动的进程，做法和理由在 `images/base/README.md`。0.4.0 及更早的镜像不回收。
 - 桌面镜像的箱子里，有 `box:files` 权限的调用方能读、删 `/tmp` 下的普通文件（`BOXD_EXTRA_FILE_ROOTS=/tmp`）。其他环境不变。
+- 自定义环境执行代码用的是普通 Python，不是 IPython 内核：没有 `%` 魔法命令和 `!命令`，顶层不能直接 `await`，结果只有文本，图要先存成文件再读。只支持 Python。`sys.exit(3)` 的退出码是 3（Code Interpreter 是 1）。数据镜像的包是自己挑的一部分（约 50 个，含依赖），不是 Code Interpreter 那约 280 个，没有 pyarrow、polars、duckdb、plotly。

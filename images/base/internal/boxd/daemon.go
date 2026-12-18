@@ -56,7 +56,7 @@ const (
 )
 
 // Version is reported by /health and /invocations.
-const Version = "0.7.0"
+const Version = "0.8.0"
 
 // SessionHeader carries, on a request of the box protocol, the session the
 // caller believes it is talking to: the value it gave in the initialisation
@@ -120,6 +120,9 @@ type Config struct {
 	Init InitClient
 	// Logf logs a line. Default: discard.
 	Logf func(format string, args ...any)
+	// CodeOutputLimit is how many bytes of output of one cell of POST /code
+	// are passed on. Default DefaultCodeOutputLimit.
+	CodeOutputLimit int
 }
 
 // Daemon is the state of boxd: the workspace root and the running processes.
@@ -147,6 +150,10 @@ type Daemon struct {
 	session string
 	// env are the environment variables of the box, set by POST /init.
 	env map[string]string
+
+	// code are the interpreter sessions (code.go).
+	code            codeSessions
+	codeOutputLimit int
 }
 
 // New opens the workspace root, creating it if needed.
@@ -198,6 +205,13 @@ func New(cfg Config) (*Daemon, error) {
 		procs:      map[uint32]*proc{},
 		lastStatus: statusHealthy,
 		lastChange: time.Now(),
+		code:       codeSessions{turn: make(chan struct{}, 1), kernels: map[string]*kernel{}},
+
+		codeOutputLimit: DefaultCodeOutputLimit,
+	}
+
+	if cfg.CodeOutputLimit > 0 {
+		d.codeOutputLimit = cfg.CodeOutputLimit
 	}
 	d.root.Store(root)
 
@@ -268,6 +282,7 @@ func (d *Daemon) BoxHandler() http.Handler {
 	mux.HandleFunc("GET /files", d.handleDownload)
 	mux.HandleFunc("POST /files", d.handleUpload)
 	mux.HandleFunc("GET /shell", d.handleShell)
+	mux.HandleFunc("POST /code", d.handleCode)
 
 	return d.sameSession(mux)
 }

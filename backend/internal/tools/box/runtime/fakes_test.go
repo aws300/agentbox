@@ -203,6 +203,9 @@ type fakeEndpoint struct {
 	// that has no /init.
 	inits     []string
 	oldDaemon bool
+	// code, when set, is POST /code of the daemon (code_test.go); a daemon
+	// without it is one older than 0.8.0.
+	code http.HandlerFunc
 }
 
 func newFakeEndpoint(t *testing.T) *fakeEndpoint {
@@ -300,6 +303,18 @@ func (f *fakeEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 		f.serveRemove(w, r)
 	case "/shell":
 		f.serveShell(w, r)
+	case "/code":
+		f.mu.Lock()
+		code := f.code
+		f.mu.Unlock()
+
+		if code == nil {
+			http.NotFound(w, r)
+
+			return
+		}
+
+		code(w, r)
 	case "/init":
 		body, _ := io.ReadAll(r.Body)
 

@@ -73,8 +73,13 @@ type BoxServiceClient interface {
 	// to the file system first, then its session is ended, in the background. Until then it
 	// takes no new work and still counts against the quota.
 	StopBox(ctx context.Context, in *StopBoxRequest, opts ...grpc.CallOption) (*StopBoxResponse, error)
-	// ExecuteCode runs Python, JavaScript or TypeScript in the box's stateful interpreter.
-	// Only environments backed by Code Interpreter support it; others answer
+	// ExecuteCode runs code in the box's stateful interpreter: what one call defines is there
+	// for the next call on the same box, until clear_context or the end of the box. A Code
+	// Interpreter environment runs Python, JavaScript and TypeScript. A custom image whose
+	// environment configures an interpreter (capabilities.execute_code) runs Python, as the
+	// user of the box in the directory commands start in; another language is answered
+	// FAILED_PRECONDITION with the reason word language_not_supported, and an image that has
+	// no interpreter with interpreter_not_available. Other environments answer
 	// FAILED_PRECONDITION. An execution whose result is unknown is never replayed.
 	ExecuteCode(ctx context.Context, in *ExecuteCodeRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ExecuteCodeResponse], error)
 	// ExecuteCommand runs a shell command in the box.
@@ -318,8 +323,13 @@ type BoxServiceServer interface {
 	// to the file system first, then its session is ended, in the background. Until then it
 	// takes no new work and still counts against the quota.
 	StopBox(context.Context, *StopBoxRequest) (*StopBoxResponse, error)
-	// ExecuteCode runs Python, JavaScript or TypeScript in the box's stateful interpreter.
-	// Only environments backed by Code Interpreter support it; others answer
+	// ExecuteCode runs code in the box's stateful interpreter: what one call defines is there
+	// for the next call on the same box, until clear_context or the end of the box. A Code
+	// Interpreter environment runs Python, JavaScript and TypeScript. A custom image whose
+	// environment configures an interpreter (capabilities.execute_code) runs Python, as the
+	// user of the box in the directory commands start in; another language is answered
+	// FAILED_PRECONDITION with the reason word language_not_supported, and an image that has
+	// no interpreter with interpreter_not_available. Other environments answer
 	// FAILED_PRECONDITION. An execution whose result is unknown is never replayed.
 	ExecuteCode(*ExecuteCodeRequest, grpc.ServerStreamingServer[ExecuteCodeResponse]) error
 	// ExecuteCommand runs a shell command in the box.
