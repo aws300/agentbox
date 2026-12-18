@@ -11,21 +11,24 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync/atomic"
+	"syscall"
 )
 
 // uploadSeq makes the names of temporary upload files unique.
 var uploadSeq atomic.Uint64
 
-// handleDownload is GET /files?path=...: the content of one file, binary safe.
+// handleDownload is GET /files?path=...: the content of one file, binary
+// safe. The file is in the workspace or in an extra root.
 func (d *Daemon) handleDownload(w http.ResponseWriter, r *http.Request) {
-	rel, err := d.rel(r.URL.Query().Get("path"))
+	root, rel, _, err := d.locate(r.URL.Query().Get("path"))
 	if err != nil || rel == "." {
 		fileError(w, http.StatusBadRequest, "invalid path")
 
 		return
 	}
 
-	f, err := d.root.Open(rel)
+	// Without blocking: opening a named pipe would wait for a writer.
+	f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		httpFileError(w, err)
 

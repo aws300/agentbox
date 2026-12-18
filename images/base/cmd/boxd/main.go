@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -22,6 +23,9 @@ func main() {
 	box := flag.String("box-addr", env("BOXD_BOX_ADDR", "0.0.0.0:8000"),
 		"address of the box protocol; its port must be in the runtime's allowedPorts")
 	root := flag.String("root", env("BOXD_ROOT", "/workspace"), "workspace root")
+	extra := flag.String("extra-file-roots", os.Getenv(boxd.ExtraRootsEnv),
+		"directories outside the workspace, separated by colons, in which the file interfaces may read and "+
+			"remove a regular file (default: none)")
 	shell := flag.String("shell", os.Getenv("BOXD_SHELL"), "interactive shell (default $SHELL, /bin/bash, /bin/sh)")
 
 	warmup := flag.String("warmup-command", os.Getenv("BOXD_WARMUP_COMMAND"),
@@ -29,10 +33,15 @@ func main() {
 
 	flag.Parse()
 
-	d, err := boxd.New(boxd.Config{Root: *root, Shell: *shell, Warmup: *warmup, Logf: log.Printf})
+	d, err := boxd.New(boxd.Config{
+		Root: *root, ExtraRoots: filepath.SplitList(*extra), Shell: *shell, Warmup: *warmup, Logf: log.Printf,
+	})
 	if err != nil {
 		log.Fatalf("boxd: %v", err)
 	}
+
+	// boxd is process 1 of the container and inherits every orphan.
+	boxd.StartReaper()
 
 	// Both listeners bind every interface because AgentCore reaches the
 	// container over its network interface: the contract requires host

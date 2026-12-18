@@ -39,6 +39,8 @@
 
 2026-12-16 为工具集和托管 agent 创建 AWS 资源时补抓了 `aws-agentcore-devguide/` 下的 `gateway-add-target-lambda.md`（Lambda 目标的工具定义和入参）、`gateway-prerequisites-permissions.md`（Gateway 服务角色）、`gateway-create-api.md`、`policy-create-engine.md`、`add-policies-to-engine.md`、`update-gateway-with-policy.md`、`policy-permissions.md`（Gateway 执行角色的 Policy 权限）、`policy-scope.md`，来源同该目录。
 
+2026-12-17 改 `boxd` 的进程生命周期时补抓了 `e2b/envd/process_start.go`：envd 进程服务的 `Start`（调用方断开不杀进程，到 `Connect-Timeout-Ms` 才杀）。来源是 `e2b-dev/infra` 的 `main` 分支，`packages/envd/internal/services/process/start.go`。
+
 `e2b-ecosystem/` 的文件名前缀：`tc_` 腾讯云，`cube_` CubeSandbox，`ali_` 阿里云，`kruise_` OpenKruise Agents，`os_`、`opensandbox_` OpenSandbox，`volc_` 火山引擎，`hw_` 华为云，`ppio_`、`novita_` 同名厂商，`oai_` OpenAI Agents SDK，`lc_` LangChain，`smol_` smolagents，`crewai_`、`dify_`、`strands_`、`codex_`、`grok_` 同名项目，`rl_` awslabs/agentcore-rl-toolkit，`e2b_` E2B 自己的文档。
 
 ## 没有存进来的

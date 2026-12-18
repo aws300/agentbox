@@ -19,10 +19,12 @@
 // through the runtime's session endpoint, where AgentCore requires SigV4 or a
 // JWT on every request. The file interfaces are confined to the workspace
 // root; a path that leaves it, directly or through a symbolic link, is
-// refused.
+// refused. An image may name extra roots (Config.ExtraRoots) in which a
+// regular file can be read and removed, and nothing more.
 package boxd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -52,7 +54,7 @@ const (
 )
 
 // Version is reported by /health and /invocations.
-const Version = "0.3.0"
+const Version = "0.5.0"
 
 // SessionHeader carries, on a request of the box protocol, the session the
 // caller believes it is talking to: the value it gave in the initialisation
@@ -78,11 +80,27 @@ const (
 // itself knows no callers.
 const NoTerminalHeader = "X-Boxd-No-Terminal"
 
+// DetachHeader, when a process.Process/Start request carries it, gives the
+// process envd's lifetime: it runs on when the caller disconnects and ends
+// at the request's deadline, by a signal, or with the daemon (see Start).
+// agentbox sets it for requests of its E2B entrance, whose SDKs start a
+// background command and disconnect from it; boxd itself knows no callers.
+// It has no effect on a process on a terminal.
+const DetachHeader = "X-Boxd-Detach"
+
+// ExtraRootsEnv names the environment variable of Config.ExtraRoots.
+const ExtraRootsEnv = "BOXD_EXTRA_FILE_ROOTS"
+
 // Config configures a Daemon.
 type Config struct {
 	// Root is the workspace: the default working directory and the only
 	// directory the file interfaces reach. Default "/workspace".
 	Root string
+	// ExtraRoots are directories outside the workspace in which the file
+	// interfaces may read a regular file (GET /files) and remove one
+	// (Filesystem/Remove), and nothing else. Default: none. See openExtraRoots
+	// for what may be named.
+	ExtraRoots []string
 	// Shell is the interactive shell. Default: $SHELL, /bin/bash, /bin/sh.
 	Shell string
 	// Warmup is a shell command that the build warmup hook runs once, while
@@ -98,6 +116,7 @@ type Config struct {
 type Daemon struct {
 	rootPath string
 	root     *os.Root
+	extra    []extraRoot
 	shell    string
 	warmup   string
 	logf     func(format string, args ...any)
@@ -141,6 +160,13 @@ func New(cfg Config) (*Daemon, error) {
 		return nil, fmt.Errorf("workspace root: %w", err)
 	}
 
+	extra, err := openExtraRoots(cfg.ExtraRoots, abs)
+	if err != nil {
+		_ = root.Close()
+
+		return nil, err
+	}
+
 	if cfg.Logf == nil {
 		cfg.Logf = func(string, ...any) {}
 	}
@@ -148,6 +174,7 @@ func New(cfg Config) (*Daemon, error) {
 	return &Daemon{
 		rootPath:   abs,
 		root:       root,
+		extra:      extra,
 		shell:      pickShell(cfg.Shell),
 		warmup:     cfg.Warmup,
 		logf:       cfg.Logf,
@@ -157,8 +184,15 @@ func New(cfg Config) (*Daemon, error) {
 	}, nil
 }
 
-// Close releases the workspace root.
+// Close ends the processes boxd started that still run and releases the
+// roots.
 func (d *Daemon) Close() error {
+	d.killAll()
+
+	for _, e := range d.extra {
+		_ = e.root.Close()
+	}
+
 	err := d.root.Close()
 	if err != nil {
 		return fmt.Errorf("close workspace root: %w", err)
@@ -284,8 +318,14 @@ func (d *Daemon) handleInvocations(w http.ResponseWriter, r *http.Request) {
 
 	if init.Session != "" {
 		d.mu.Lock()
+		other := d.session != "" && d.session != init.Session
 		d.session = init.Session
 		d.mu.Unlock()
+
+		// Another session is another box: nothing of the old one runs on.
+		if other {
+			d.killAll()
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -327,7 +367,16 @@ func (d *Daemon) handleWarmup(w http.ResponseWriter, r *http.Request) {
 		cmd.Dir = d.rootPath
 		cmd.WaitDelay = 2 * time.Second
 
-		out, err := cmd.CombinedOutput()
+		var buf bytes.Buffer
+
+		cmd.Stdout, cmd.Stderr = &buf, &buf
+
+		err := startChild(cmd, cmd.Start)
+		if err == nil {
+			err = waitChild(cmd)
+		}
+
+		out := buf.Bytes()
 		if len(out) > 2000 {
 			out = out[len(out)-2000:]
 		}

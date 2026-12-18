@@ -133,7 +133,7 @@ func (s *filesystemService) ListDir(
 func (s *filesystemService) Remove(
 	_ context.Context, req *filesystem.RemoveRequest,
 ) (*filesystem.RemoveResponse, error) {
-	rel, err := s.d.rel(req.GetPath())
+	root, rel, extra, err := s.d.locate(req.GetPath())
 	if err != nil {
 		return nil, connectErr(err)
 	}
@@ -142,11 +142,23 @@ func (s *filesystemService) Remove(
 		return nil, connect.NewError(connect.CodeInvalidArgument, "the workspace root cannot be removed")
 	}
 
-	if _, err = s.d.root.Lstat(rel); err != nil {
+	st, err := root.Lstat(rel)
+	if err != nil {
 		return nil, connectErr(err)
 	}
 
-	err = s.d.root.RemoveAll(rel)
+	if extra {
+		// Outside the workspace only a regular file goes, never a directory
+		// with what is in it, a link, a socket or a device.
+		if !st.Mode().IsRegular() {
+			return nil, connect.NewError(connect.CodePermissionDenied, "only a regular file can be removed here")
+		}
+
+		err = root.Remove(rel)
+	} else {
+		err = root.RemoveAll(rel)
+	}
+
 	if err != nil {
 		return nil, connectErr(err)
 	}

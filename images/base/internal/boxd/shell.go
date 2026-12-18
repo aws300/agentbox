@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"os/exec"
 	"strconv"
 	"syscall"
@@ -55,7 +56,13 @@ func (d *Daemon) handleShell(w http.ResponseWriter, r *http.Request) {
 	cmd.Dir = d.rootPath
 	cmd.Env = append(d.environ(), "TERM=xterm-256color")
 
-	ptmx, err := pty.StartWithSize(cmd, winsize(uint32(cols), uint32(rows)))
+	var ptmx *os.File
+
+	err = startChild(cmd, func() (serr error) {
+		ptmx, serr = pty.StartWithSize(cmd, winsize(uint32(cols), uint32(rows)))
+
+		return serr
+	})
 	if err != nil {
 		d.logf("shell: %v", err)
 		_ = conn.Close(websocket.StatusInternalError, "cannot start the shell")
@@ -77,7 +84,7 @@ func (d *Daemon) handleShell(w http.ResponseWriter, r *http.Request) {
 		waited := make(chan struct{})
 
 		go func() {
-			_ = cmd.Wait()
+			_ = waitChild(cmd)
 
 			close(waited)
 		}()

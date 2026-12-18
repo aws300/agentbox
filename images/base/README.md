@@ -35,6 +35,8 @@ measured is at the end of this page.
   Do not publish port 8000 any other way.
 - Everything runs as the non-root user `box` (uid 1000). The file interfaces are confined to
   `/workspace`: a path outside it, or one that leaves it through a symbolic link, is refused.
+  An image may add directories in which a regular file can be read and removed, and nothing
+  more ("Extra file roots" below); this image adds none.
   Commands are not confined; they see the whole container, which is the box.
 
 ## The box protocol
@@ -52,21 +54,96 @@ measured is at the end of this page.
 | Set environment variables | `POST /init` with `{"envVars": {"NAME": "value"}}` → 204. They apply to every process and shell started afterwards; a later call overrides the names it gives and keeps the others. agentbox calls it when a box is created with variables |
 
 Not implemented, answered as Connect `unimplemented`: `Process/Connect`, `Process/StreamInput`
-and the directory watchers. A process ends when the request that started it does; it cannot be
-re-attached to. Of envd's `/init` boxd reads `envVars` and ignores the other fields. `/metrics`,
+and the directory watchers. A process ends when the request that started it does, unless the
+request says otherwise ("Processes that outlive their call" below); it cannot be re-attached to.
+Of envd's `/init` boxd reads `envVars` and ignores the other fields. `/metrics`,
 `/envs`, access tokens and signed file URLs are not part of boxd.
 
-Two request headers steer boxd. agentbox sets them and removes any a caller sent:
+Three request headers steer boxd. agentbox sets them and removes any a caller sent:
 
 | Header | Effect |
 | --- | --- |
 | `X-Boxd-Session` | The session the caller believes it is talking to (above) |
 | `X-Boxd-No-Terminal` | The request may not start anything on a terminal: `Process/Start` with `pty` and `GET /shell` answer "permission denied". agentbox sends it for a caller whose policy allows commands but not the interactive shell |
+| `X-Boxd-Detach` | The process of this `Process/Start` runs on when the caller disconnects (below). agentbox sends it for requests of its E2B entrance only |
 
 The E2B compatibility layer of agentbox forwards the official E2B SDKs to this protocol
 (`docs/e2b-subset.md`): the process and filesystem services, `/files` and `/health`, never
 `/init` or `/shell`. Set `e2b.envd_version: "0.5.7"` for this image: boxd serves what the SDKs
 use up to that envd version and nothing newer.
+
+### Processes that outlive their call
+
+Since boxd 0.4.0. Without `X-Boxd-Detach` nothing changes: a process and its process group are
+killed when the caller disconnects or the request's deadline (`Connect-Timeout-Ms`) passes. That
+is what agentbox's own commands get (`ExecuteCommand`, `box_execute_command`, the `desktop_*`
+tools).
+
+The E2B SDKs send the same request for a foreground and for a background command; the only
+difference is that the client stops reading and disconnects (`handle.disconnect()`, or the
+program ends). envd keeps the process in that case and kills it only at the request's timeout
+([`start.go`](../../reference/sources/e2b/envd/process_start.go)). With the header boxd does the
+same:
+
+| | Without the header | With `X-Boxd-Detach` |
+| --- | --- | --- |
+| The caller disconnects | Killed, with its group | Runs on. Its output is read and thrown away |
+| The deadline passes (SDK: `timeout`; `0` is none) | Killed | Killed, also after the caller left |
+| The process exits and leaves children | They keep running; their output pipes are closed after 0.5 s | They keep running, and keep their pipes |
+| A process on a terminal (`pty`) | Killed with its call | The same: the header has no effect |
+
+A process that runs on:
+
+- is still in `Process/List` and is killed with `SendSignal` (the SDK's `commands.list`, `kill`);
+- does not count as work for `/ping`: a box nobody talks to is still reaped as idle;
+- ends with the box. boxd also kills every process it started when it is stopped, and when
+  `/invocations` names another session than the one before;
+- is one of at most 32. The next one is killed when its caller leaves, as without the header.
+
+### Ended processes are collected
+
+Since boxd 0.5.0. boxd is process 1 of the container, so a process whose parent has ended
+becomes its child: a daemon that forks twice (`x11vnc -bg`), or what a command left running.
+When such a process ends, boxd collects it. Before 0.5.0 it stayed in the process table as a
+zombie (`<defunct>`), and a program that looks for a process by name still found it: the E2B
+Desktop SDK's `stream.start()` after `stream.stop()` answered "Stream is already running".
+
+The reaper never takes the exit status of a process boxd started itself; those are waited for
+by pid, and their exit codes are what callers get. Three rules, in `internal/boxd/reaper.go`:
+
+| Rule | What it rules out |
+| --- | --- |
+| Every process boxd starts is started while a lock is held for reading, from before the fork until its pid is in boxd's table. The reaper holds the same lock for writing while it looks and collects | A child that has ended before its pid is in the table |
+| The reaper collects one pid at a time, and only a pid that is a zombie, a child of boxd and not in the table. It never waits for "any child" | Taking a child that boxd is about to wait for |
+| A pid leaves the table only after boxd's own wait has collected the process. That wakes the reaper | A pid that is reused by an orphan while still in the table is collected one round later, not lost |
+
+It runs when a child ends (`SIGCHLD`), not on a timer.
+
+### Extra file roots
+
+Since boxd 0.4.0. `BOXD_EXTRA_FILE_ROOTS` (or `-extra-file-roots`) is a list of directories
+outside the workspace, separated by colons. Default: empty, and then nothing below applies. Set
+it in the image (`ENV`), not per box. The desktop image sets `/tmp`, because the E2B Desktop SDK
+takes a screenshot into `/tmp`, reads it and removes it.
+
+| In an extra root | |
+| --- | --- |
+| `GET /files?path=/tmp/a.png` | The content of a regular file the user `box` can read |
+| `Filesystem/Remove` | Removes one regular file. Not a directory, a symbolic link, a socket, a named pipe or a device |
+| `POST /files`, `Stat`, `ListDir`, `MakeDir`, `Move` | Refused, as for any path outside the workspace |
+
+- The path must be absolute. It is cleaned first, so `/tmp/../etc/passwd` is `/etc/passwd` and
+  refused. A relative path is always the workspace's.
+- Symbolic links are resolved by the kernel under the root (`os.Root`): a link inside the root
+  that points outside it, to `/etc`, `/proc` or the workspace, is refused. A link that stays
+  inside is followed for reading.
+- boxd does not start when an entry is not an existing directory with an absolute path, or when
+  it (or what it resolves to) is `/`, overlaps the workspace, or is, contains or lies in one of
+  `/proc`, `/sys`, `/dev`, `/run`, `/var/run`, `/etc`, `/boot`, `/root`, `/home`, `/usr`, `/bin`,
+  `/sbin`, `/lib`, `/lib64`, `/opt`, `/var/lib`, `/var/log`, the home directory, or the
+  directory of the boxd binary. A wrong entry is never skipped.
+- Who may call the file interfaces is unchanged: `box:files`, decided by agentbox. Whoever has it
+  can read and remove every regular file in an extra root that `box` can. Do not keep keys there.
 
 Why our own daemon and not the original envd: AWS's own sample notes that envd cannot start
 commands on platform version V2
@@ -98,7 +175,7 @@ with x86_64 ([HTTP protocol contract](../../reference/sources/aws-agentcore-devg
 An image may be at most 10 GB.
 
 To build your own environment, start `FROM` this image, install what you need as `root`, and
-switch back to `USER box`. Keep the entrypoint. [`../blender`](../blender/README.md) is a complete
+switch back to `USER box`. Keep the entrypoint. [`../desktop`](../desktop/README.md) is a complete
 example.
 
 ## Push to Amazon ECR
@@ -112,7 +189,7 @@ aws ecr create-repository --repository-name agentbox/base --region "$REGION"
 aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$ECR"
 
 docker buildx build --platform linux/arm64 --provenance=false \
-  -t "$ECR/agentbox/base:0.3.0" --push .
+  -t "$ECR/agentbox/base:0.5.0" --push .
 ```
 
 `--provenance=false` pushes one image manifest instead of an index with an attestation; that is
@@ -174,7 +251,7 @@ cat > runtime.json <<JSON
 {
   "agentRuntimeName": "agentbox_base",
   "agentRuntimeArtifact": {
-    "containerConfiguration": { "containerUri": "$ECR/agentbox/base:0.3.0" }
+    "containerConfiguration": { "containerUri": "$ECR/agentbox/base:0.5.0" }
   },
   "roleArn": "arn:aws:iam::$ACCOUNT:role/agentbox-runtime-execution",
   "platformVersion": "V2",
@@ -271,6 +348,10 @@ disk.
 Not tested: a runtime with JWT inbound authentication, a VPC network, the x86-64 architecture, the
 original envd, and streams of an hour. `POST /init` and `X-Boxd-No-Terminal` (boxd 0.3.0) were
 also verified in a session on AgentCore, with the unmodified E2B SDK 2.68.0 (2026-12-16).
+`X-Boxd-Detach`, the extra file root `/tmp` (boxd 0.4.0) and the collecting of ended processes
+(boxd 0.5.0) were verified in sessions of the desktop image, with the unmodified E2B Desktop SDKs
+for Python and JavaScript (2026-12-17; `docs/e2b-compat-evaluation.zh.md` §8.2). The base image
+itself was not pushed or deployed after 0.3.0.
 
 A port preview that serves files with `python3 -m http.server`, as the examples do, needs Python
 in the image: build with `--build-arg EXTRA_PACKAGES=python3`.
