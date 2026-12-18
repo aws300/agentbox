@@ -101,8 +101,9 @@ The full design, with the reasoning behind each decision, is in
 | `backend/internal/tools/agent` | Managed agents on AgentCore Harness |
 | `backend/internal/entry` | Entrances: `mcp/`, `a2a/`, `shell/`, `ports/`, `e2b/` |
 | [`viewer/`](viewer) | The view page: a separate small app where a signed-in user confirms and watches a browser |
-| [`playground/`](playground) | A demo app: chat with a Claude Agent SDK agent that works through agentbox on your behalf. Every capability is a Box: Code Interpreter, Search, Browser, Tool, Sub Agent, Custom Docker Image (Blender), and all together |
+| [`playground/`](playground) | A demo app: chat with a Claude Agent SDK agent that works through agentbox on your behalf. Every capability is a Box: Code Interpreter, Search, Browser, Tool, Sub Agent, Custom Docker Image (a Linux desktop), and all together |
 | [`images/base/`](images/base) | Base image and `boxd` daemon for custom Runtime v2 environments |
+| [`images/desktop/`](images/desktop) | Example custom environment: a Linux desktop built the way E2B Desktop is built (Xvfb, Xfce, x11vnc, noVNC), driven with the `sanddesk` command and watched through a box port |
 | [`sdk/`](sdk) | Thin clients: Go, Python, TypeScript |
 | [`examples/`](examples) | MCP client configuration, quickstarts, Cedar policies |
 | [`charts/`](charts) | Helm chart |
@@ -150,6 +151,7 @@ one. `POST /mcp/toolsets/{name}` forwards to an AgentCore Gateway.
 | Tool | Scope |
 |---|---|
 | `box_create`, `box_stop`, `box_execute_code`, `box_execute_command`, `box_write_files`, `box_read_files`, `box_list_files`, `box_remove_files` | `box:use` |
+| `desktop_screenshot`, `desktop_click`, `desktop_move_mouse`, `desktop_scroll`, `desktop_drag`, `desktop_write`, `desktop_press`, `desktop_launch`, `desktop_open`, `desktop_wait`, `desktop_screen_size`, `desktop_cursor_position` (only for boxes of an environment with `runtime.desktop: true`, such as [`images/desktop`](images/desktop)) | `box:use` |
 | `browser_start`, `browser_stop` | `browser:use` |
 | `browser_connect` (the CDP proxy address, without a credential) | `browser:cdp` |
 | `browser_live_view` (a link to the view page, for a human) | `browser:view` |
@@ -235,7 +237,8 @@ Design facts about AgentCore were checked against the AWS documentation saved in
 | State store | Yes, including a real Redis 7 | Yes (two replicas: ten concurrent creates of one name gave one session) |
 | `code` box: named create, retry, quota, stop, isolation, MCP, REST | Yes | Yes |
 | KMS re-signing, STS web identity with session tags and source identity | Yes | Yes, confirmed in CloudTrail |
-| Runtime v2 boxes, `boxd`, shell and port proxies, a Blender image | Yes | Yes |
+| Runtime v2 boxes, `boxd`, shell and port proxies | Yes | Yes |
+| Desktop image (`images/desktop`): `sanddesk`, the stream through a box port, the `desktop_*` MCP tools | Yes | Yes; the stream page in a headless browser against a local container only |
 | Browser, CDP proxy, Live View over DCV, human takeover, profiles | Yes | Yes |
 | Lifecycle: the reaper stopping idle boxes and browsers | Yes | Yes: an idle Code Interpreter session and an idle browser session were stopped, the quota released, both `TERMINATED` in AWS |
 | View page heartbeat, control returned when the page is gone | Yes | Yes; a hidden tab was simulated by a script, not a real background tab |
@@ -244,7 +247,8 @@ Design facts about AgentCore were checked against the AWS documentation saved in
 | Ending a Harness conversation stops the downstream session | Yes | Yes: the stop succeeded and the handle answered 404 afterwards; the session was not listed on the AWS side |
 | View page | Yes | Yes, in a real browser |
 | E2B subset, control and data plane | Yes | Yes, with the unmodified E2B SDK 2.68.0 (Python and JS) |
-| Demo app (Claude Agent SDK on Bedrock) | Yes | Yes, all seven scenarios in a real browser |
+| E2B Desktop SDK against the desktop image | n/a | Yes with image 0.1.8 (boxd 0.5.0), Python `e2b-desktop` 2.7.3 and JavaScript `@e2b/desktop` 2.5.1, through a local server and a real runtime; not through the deployment, where the E2B entrance is off. Not working: the address of the default stream port 6080, `dpi`. Every method is in [`docs/e2b-compat-evaluation.zh.md` §8.2](docs/e2b-compat-evaluation.zh.md) |
+| Demo app (Claude Agent SDK on Bedrock) | Yes | Yes, six of the seven scenarios in a real browser. Scenario 6 was rewritten for the desktop image (2026-12-17) and has not been run since, nor has "Open the desktop" |
 | Helm chart, CloudFormation | Lint, render | Installed; stack created |
 
 Not exercised: a replica killed between an AWS success and the write to Redis, Redis failover,

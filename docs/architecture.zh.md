@@ -397,7 +397,7 @@ IAM 侧的信任策略大致如下：
 - **一个环境对应一个 AgentCore 资源**（一个解释器或一个 Runtime），一个箱子对应其中一个会话。
 - **分开三个标识。** 对外的 `box_id` 由 agentbox 随机生成。Code Interpreter 的创建幂等令牌 `clientToken` 也由 agentbox 生成，创建成功后保存 AWS 返回的 `sessionId`。Runtime v2 的 `runtimeSessionId` 由 agentbox 生成并保存。后续 AWS 请求只读取服务端记录，调用方给的箱名不作下游标识。[创建解释器会话](../reference/sources/aws-agentcore-api/API_StartCodeInterpreterSession.md) · [调用 Runtime](../reference/sources/aws-agentcore-api/API_InvokeAgentRuntime.md)
 - **网络是环境的属性。** 默认环境没有出网。需要公网或 VPC 的，管理员另建环境，由策略决定谁能用。
-- **箱内协议采用 E2B 的 envd 接口**（进程服务、文件系统服务、`/files`）。首版实现走了下一条里的第一条退路：基础镜像里只有一个进程 `boxd`（`images/base`），它既满足 Runtime 的容器约定，也自己实现 envd 接口的子集。`/init`、`Process/Connect`、`Process/StreamInput` 和文件监听没有实现。环境也可以不带守护进程，命令和文件都走 `InvokeAgentRuntimeCommand`（配置项 `runtime.daemon: command`，默认）。理由见 `e2b-compat-evaluation.zh.md` §6.2。
+- **箱内协议采用 E2B 的 envd 接口**（进程服务、文件系统服务、`/files`）。首版实现走了下一条里的第一条退路：基础镜像里只有一个进程 `boxd`（`images/base`），它既满足 Runtime 的容器约定，也自己实现 envd 接口的子集。`/init`、`Process/Connect`、`Process/StreamInput` 和文件监听没有实现。`boxd` 的文件接口限制在工作区（`/workspace`）；镜像可以用 `BOXD_EXTRA_FILE_ROOTS` 另外指定目录，那里只能读和删普通文件，默认没有，桌面镜像指定了 `/tmp`。命令随调用结束；只有经 E2B 入口启动的命令在调用方断开后继续运行（`boxd` 0.4.0，按 envd 的做法，到命令的超时、被杀或箱子结束为止）。`boxd` 是容器的 1 号进程，0.5.0 起回收已结束的孤儿进程。三项的细节在 `images/base/README.md`。环境也可以不带守护进程，命令和文件都走 `InvokeAgentRuntimeCommand`（配置项 `runtime.daemon: command`，默认）。理由见 `e2b-compat-evaluation.zh.md` §6.2。
 - **已知风险**：AWS 的示例注明原版 envd 目前在 V2 上启动不了命令。跑不通时有两条退路：自己实现同一份接口定义的子集；或者命令改走 `InvokeAgentRuntimeCommand`，它不需要守护进程，但没有进程句柄和标准输入。
 - **会话端点**（已核实）：创建 Runtime 时用 `allowedPorts` 声明端口，每个会话得到一个地址，其他端口写成 `https://<端口>--<会话端点ID>.<服务域名>`。支持流式、gRPC 和 WebSocket。每个请求都要 SigV4 或 JWT 认证，只有公网入口。
 - **箱内端口对外的地址**由 agentbox 代理给出，放在独立于主域名的沙箱域名下，因为端口返回的是不可信的网页内容。默认必须带令牌访问。主机名有两种形式：`<端口>-<箱子ID>.<沙箱域名>`（配置项 `server.sandbox_domain`，推荐，沙箱域名应是独立的注册域），或 `<端口>-<箱子ID><后缀>`（配置项 `server.sandbox_suffix`，例如 `-abx.example.com`）。后缀形式只占一级标签，可以复用上级域名已有的通配证书，代价是箱内内容与上级域名下的其他站点同站，会收到 `Domain=<上级域名>` 的 cookie。E2B 兼容层只能用第一种形式。
@@ -563,6 +563,11 @@ Web Search 也可以作为 Gateway 的连接器接入。第一版直接调 API�
 | `box_execute_code` | 在箱子里执行 Python、JS/TS。仅环境 `code` |
 | `box_execute_command` | 执行 shell 命令 |
 | `box_write_files`、`box_read_files`、`box_list_files`、`box_remove_files` | 文件操作 |
+| `desktop_screenshot` | 给箱子的桌面截图，以图片内容返回，不缩放。仅带桌面的环境 |
+| `desktop_click`、`desktop_move_mouse`、`desktop_scroll`、`desktop_drag` | 鼠标操作，坐标是截图的像素 |
+| `desktop_write`、`desktop_press` | 输入文字（含中文）、按键或组合键 |
+| `desktop_launch`、`desktop_open`、`desktop_wait` | 启动应用、打开文件或地址、等待 |
+| `desktop_screen_size`、`desktop_cursor_position` | 屏幕大小、指针位置 |
 | `web_search` | 搜索网页 |
 | `browser_start`、`browser_stop` | 开关浏览器 |
 | `browser_connect` | 返回不带票据的 CDP 代理地址 |
@@ -571,6 +576,9 @@ Web Search 也可以作为 Gateway 的连接器接入。第一版直接调 API�
 | `agent_invoke` | 调用托管 agent，返回可续接对话的句柄 |
 | `agent_end` | 结束一段对话（§6.5） |
 
+- 桌面工具是箱内 `sanddesk` 命令（`images/desktop`）的薄封装，和 `box_execute_command` 走同一条路：同样核对归属，同样按 `box:exec` 授权，同样记审计，范围仍是 `box:use`。环境要在配置里写 `runtime.desktop: true` 才有这组工具，默认没有。
+- 桌面工具不启动、也不返回桌面画面的地址。画面地址是持有即可用的凭据，只能由登录的人用 `CreateBoxTicket` 取（§8）。
+- 桌面工具没有对应的 HTTP 接口：后端和 SDK 直接用 `ExecuteCommand` 运行 `sanddesk`。
 - MCP 服务无状态，不建会话。
 - 协议版本默认只接受 `2026-07-28`。这一版没有 `initialize` 和 `ping`，客户端用 `server/discover`。管理员可在 `server.mcp.protocol_versions` 里列出旧版本，列出后旧客户端的握手才生效。第三方客户端是否支持见 §12 第 12 项。
 - 配额、不可用这类执行错误作为工具结果返回，HTTP 状态仍是 200。用 429 或 503 会让传输层自动重放命令。401 和 403 仍按 §7.4 返回。
@@ -711,6 +719,7 @@ agentbox/
 │       └── app/       总装
 ├── viewer/            查看页：独立的后端、前端和 protos，唯一带登录的组件
 ├── images/base/       自定义环境的基础镜像和 boxd
+├── images/desktop/    自定义环境示例：E2B Desktop 式的 Linux 桌面和 sanddesk 命令
 ├── sdk/               薄 SDK（Go、Python、TypeScript），只做取令牌和调用
 ├── examples/          MCP 客户端配置、快速上手、Cedar 策略
 ├── charts/            Helm
@@ -780,7 +789,7 @@ agentbox/
 
 15. 首版用自己的守护进程 `boxd`，它在 V2 上启动命令正常（2026-12-16 实测）。原版 envd 没有测。原始问题：原版 envd 在 Runtime v2 上能否启动命令。AWS 的示例（`awslabs/agentcore-rl-toolkit`）注明不能，并退回了 V1，没有说明原因。
 16. **大部分已实测（2026-12-16）**：会话端点形如 `https://<id>.runtime.bedrock-agentcore.<region>.on.aws`，其他端口写成 `<端口>--<id>…`。用调用者会话的 SigV4 签名，GET、POST、Connect 服务端流、SSE 和 WebSocket 都被接受。未声明的端口返回 403，没有进程监听返回 502。单次 128 MiB 上传、分块上传、16 MiB 文件双向、16 条并发流、150 秒的流都没有碰到上限。自定义请求头加入允许清单后能到达容器。60 分钟的流上限没有测。原始问题：会话端点的单次请求大小上限、流的最长时间和并发上限；Connect RPC 的服务端流经过它是否正常。
-17. 官方 E2B SDK 只设 `E2B_DOMAIN` 能否端到端跑通：**已验证（2026-12-16）**。Python 和 JS SDK（`e2b` 2.68.0，未改动）把访问令牌填进 API key，经 HTTPS 和 HTTP/2 跑通了创建、命令、文件、调超时、重新连接、销毁；对本地 `boxd` 0.3.0 和真实 Runtime v2 各跑一遍，测试是 `backend/internal/app` 的 `TestE2BSDK`。真实 Runtime 上还验证了带环境变量创建沙箱、`set_timeout`，以及策略不含 `box:shell` 时 pty 被 `boxd` 拒绝而普通命令照常执行。线上部署用后缀形式的沙箱主机名，E2B SDK 无法寻址，所以线上没有开启 E2B，这一项是本地起的服务加真实 Runtime 验证的。仍未验证：JWT 放在 `Authorization` 头里、流量令牌访问箱内端口、嵌入 SDK 的 agent 框架。清单见 `e2b-compat-evaluation.zh.md` §8.1。
+17. 官方 E2B SDK 只设 `E2B_DOMAIN` 能否端到端跑通：**已验证（2026-12-16）**。Python 和 JS SDK（`e2b` 2.68.0，未改动）把访问令牌填进 API key，经 HTTPS 和 HTTP/2 跑通了创建、命令、文件、调超时、重新连接、销毁；对本地 `boxd` 0.3.0 和真实 Runtime v2 各跑一遍，测试是 `backend/internal/app` 的 `TestE2BSDK`。真实 Runtime 上还验证了带环境变量创建沙箱、`set_timeout`，以及策略不含 `box:shell` 时 pty 被 `boxd` 拒绝而普通命令照常执行。线上部署用后缀形式的沙箱主机名，E2B SDK 无法寻址，所以线上没有开启 E2B，这一项是本地起的服务加真实 Runtime 验证的。仍未验证：JWT 放在 `Authorization` 头里、流量令牌访问箱内端口、嵌入 SDK 的 agent 框架。清单见 `e2b-compat-evaluation.zh.md` §8.1。 E2B Desktop SDK（Python `e2b-desktop` 2.7.3 和 JS `@e2b/desktop` 2.5.1）对桌面镜像 0.1.8 和真实 Runtime 各跑了 4 遍（2026-12-17），结果见同一文档 §8.2。这一项仍未验证：经线上的 agentbox 跑 Desktop SDK（线上没开 E2B 入口；开它要新增泛域名和按沙箱令牌访问的入口，留给负责人决定）、后台进程 32 个的上限在真实 Runtime 上的表现、基础镜像单独升到 `boxd` 0.5.0 后的环境（只有桌面镜像部署了 0.5.0）。
 
 **第一期实现验收**
 
@@ -883,3 +892,7 @@ agentbox/
 - 演示应用的对话和产物存在内存里，只能单副本。它按对话记录并关闭自己打开的箱子、浏览器和子 agent 对话，这份记录也在内存里；进程崩溃后靠 agentbox 的空闲超时回收。
 - Chrome 的控制台会在 DCV 认证连接关闭时打印一次预签名地址，页面代码拦不住。
 - 首版开发时没有在本机跑过 `golangci-lint`，以 CI 的结果为准。
+- 桌面工具（`desktop_*`）十二个都已对真实的桌面箱子调用过（2026-12-17，镜像 0.1.7 和 0.1.8，经线上的 agentbox），每个都核对了效果。截图超过 2 MiB 会被拒绝，不会缩小。
+- E2B Desktop SDK（Python 和 JS）对桌面镜像 0.1.8 可用：`screenshot()`、`launch()`、`open()`、`resolution`、带密钥的画面流、单窗口画面流、`stop()` 后再 `start()` 都已通过。仍不通：默认端口 6080 的地址（调用成功，地址打不开）、`dpi`。原因和逐条结果见 `e2b-compat-evaluation.zh.md` §8.2。
+- `boxd` 0.5.0 起回收已结束的孤儿进程，进程表里不再留僵尸进程。它只回收不是自己启动的进程，做法和理由在 `images/base/README.md`。0.4.0 及更早的镜像不回收。
+- 桌面镜像的箱子里，有 `box:files` 权限的调用方能读、删 `/tmp` 下的普通文件（`BOXD_EXTRA_FILE_ROOTS=/tmp`）。其他环境不变。

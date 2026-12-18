@@ -242,7 +242,9 @@ agentbox 自己的接口（`BoxService` 和 MCP 工具）与 envd 的操作一�
 
 **支持范围**：§4.3 表里标"能"和"部分"的各项。其余一律返回 501，并在文档里列明。火山引擎的兼容实现就是这样做的。
 
-**不做的**：带内存的暂停与恢复、快照、fork、模板构建、卷、密钥、MCP 网关、按沙箱的规格和网络规则、桌面沙箱。
+**不做的**：带内存的暂停与恢复、快照、fork、模板构建、卷、密钥、MCP 网关、按沙箱的规格和网络规则。
+
+**桌面沙箱**原先也列在不做里。2026-12-17 按负责人的要求加了桌面镜像（`images/desktop`），E2B Desktop SDK（Python 和 JS）除默认端口外都能用，见 §8.2。agentbox 没有为它加任何接口：SDK 只是在箱子里运行命令。为了让它的后台命令和截图能用，`boxd` 0.4.0 做了两处放宽（负责人已同意），0.5.0 加了回收孤儿进程，也在 §8.2。
 
 ---
 
@@ -319,11 +321,102 @@ JS SDK 跑了同一组里的创建、命令、文件、超时、连接、后台�
 
 和 E2B 不一样的地方，用 SDK 的人要知道：
 
-- 文件路径限制在箱子的工作区（基础镜像里是 `/workspace`）。相对路径从工作区算起，工作区以外的绝对路径被拒绝。命令不受这个限制。
+- 文件路径限制在箱子的工作区（基础镜像里是 `/workspace`）。相对路径从工作区算起，工作区以外的绝对路径被拒绝。命令不受这个限制。镜像可以另外指定目录，那里只能读和删普通文件（`boxd` 0.4.0，桌面镜像指定了 `/tmp`，见 §8.2）。
 - 进程都以镜像里的那一个用户运行，SDK 的 `user` 参数不起作用。
 - `timeout` 是空闲时限，有活动就顺延；`get_info` 的 `endAt` 是箱子的绝对结束时间。
-- 命令随启动它的那条流结束，不能重新接上（`commands.connect` 返回未实现）。没有目录监视。
+- 命令不能重新接上（`commands.connect` 返回未实现）。没有目录监视。`boxd` 0.3.0 的镜像里命令随启动它的那条流结束；0.4.0 起经 E2B 入口启动的命令在 SDK 断开后继续运行，到 `timeout` 结束（见 §8.2）。
 - 没有策略里的 `box:shell` 权限时，不能开终端。这一条由 `boxd` 0.3.0 执行，旧镜像不拦。
+
+### 8.2 E2B Desktop SDK（2026-12-17）
+
+结论：可用。官方 Python SDK `e2b-desktop` 2.7.3 和 JS SDK `@e2b/desktop` 2.5.1（都配 `e2b` 2.68.0，未改动）对着桌面镜像 `images/desktop` 0.1.8（`boxd` 0.5.0），除默认端口 6080 的地址和 `dpi` 以外都通过。
+
+怎么测的：`backend/internal/app` 的 `TestE2BDesktopSDK`。本机起 agentbox 服务，打开 E2B 入口，模板 `desktop` 映射到桌面环境，箱子是真实的 Runtime v2（us-west-2，`agentbox_desktop` 第 8 版）。两个 SDK 各用同一组步骤，连跑 4 遍。JS 用本机的 Node 26 跑，没有放进容器：本机的 Docker 在远端，容器连不到本机起的服务。
+
+**没有经过线上的 agentbox 测，线上也没有打开 E2B 入口。** 原因：打开它不只是一个开关。E2B SDK 自己拼主机名 `<端口>-<沙箱号>.<域名>` 和 `api.<域名>`，要求配置 `server.sandbox_domain`；线上用的是后缀形式（`server.sandbox_suffix`），两者不能同时满足 SDK。要开就得新增一个泛域名（DNS、证书、网关路由），并且让箱内守护进程可以凭每个沙箱的令牌访问，而不是每个请求验 JWT。这是新增对外入口，留给负责人决定。
+
+| SDK 调用 | Python 0.1.6 | Python 0.1.8 | JS 0.1.8 | 说明 |
+|---|---|---|---|---|
+| `Sandbox.create`（模板 `desktop`） | 4/4 | 4/4 | 4/4 | 约 5 秒，返回时桌面已起 |
+| `create` 的 `resolution` | 不生效 | 4/4 | 4/4 | 传 1280x800，`get_screen_size` 读回 1280x800 |
+| `create` 的 `dpi` | 不生效 | 不生效 | 不生效 | 参数到了 Xvfb，Xfce 会话启动后改回 96。只在本机容器里看过 |
+| `get_screen_size` | 4/4 | 4/4 | 4/4 | |
+| `move_mouse`、四种点击、`mouse_press`、`mouse_release`、`scroll`、`drag`、`get_cursor_position` | 4/4 | 4/4 | 4/4 | |
+| `wait`、`get_application_windows`、`get_current_window_id`、`get_window_title` | 4/4 | 4/4 | 4/4 | |
+| `write`（含中文）、`press`、组合键 | 4/4 | 4/4 | 4/4 | 输入的字写进文件再读回比对 |
+| `launch()` | 1/4 | 4/4 | 4/4 | 启动后查到编辑器的窗口 |
+| `open()` | 0/4 | 4/4 | 4/4 | 打开 `/workspace`，查到文件管理器的窗口 |
+| `screenshot()` | 0/4 | 4/4 | 4/4 | 返回 PNG；JS 还核对了 `/tmp` 里的临时文件已删 |
+| 后台命令断开后：`commands.list` 能列出，`kill` 能杀，带 `timeout` 的到点结束 | 没有这一项 | 4/4 | 4/4 | |
+| 命令的退出码（0、1、7、42、130），命令同时留下孤儿进程 | 没有这一项 | 4/4 | 4/4 | 回收孤儿进程不影响退出码 |
+| `files.write("/tmp/…")`、`files.list("/tmp")`、读 `/etc/passwd`、读 `/tmp/../etc/passwd` | 没有这一项 | 4/4 被拒绝 | 4/4 被拒绝 | |
+| `stream.start(port=8081)`、`get_url`、`stream.stop` | 4/4 | 4/4 | 4/4 | 带访问令牌取到 noVNC 页面；经 WebSocket 完成 VNC 握手，画面 1280x800 |
+| `stream.stop()` 之后再 `stream.start()` | **没有测** | 4/4 | 4/4 | 0.1.7 上报 "Stream is already running"，`boxd` 0.5.0 修好 |
+| `stream.start(window_id=…)` | **没有测** | 4/4 | 4/4 | VNC 报的画面是终端窗口的大小（817x483），不是整屏 |
+| `stream.start(require_auth=True)`、`get_auth_key` | **没有测** | 4/4 | 4/4 | VNC 只提供密码认证；用密钥通过，不带密钥和带错密钥都被拒绝 |
+| `stream.start()`（默认端口 6080） | 不通 | 调用成功，地址打不开 | 调用成功，地址打不开 | 见下 |
+| 用完后进程表里没有僵尸进程 | 没有这一项 | 4/4 | 4/4 | |
+| `kill` | 4/4 | 4/4 | 4/4 | |
+
+默认端口 6080 现在的确切情况：`stream.start()` 本身成功（箱内 6080 上确实有服务）；`get_url()` 给出 `6080-<沙箱号>.<域名>` 的地址，带访问令牌去取，agentbox 答 404，因为环境没有声明这个端口，Runtime v2 也开不了它（只能开 8000 到 12000）。同一个画面同时在 8081 上，把地址里的 6080 换成 8081 能取到页面（已测）。结论不变：用 `stream.start(port=8081)`。
+
+`boxd` 改了三处（细节在 `images/base/README.md`），前两处是 0.4.0，第三处是 0.5.0：
+
+| 改动 | 修好什么 | 范围 |
+|---|---|---|
+| 调用方断开后进程继续运行 | `launch()`、`open()`、`resolution` | 只对带 `X-Boxd-Detach` 头的请求。这个头只有 agentbox 的 E2B 入口会加，调用方自己带的会被去掉。agentbox 自己的命令（`ExecuteCommand`、MCP 工具）照旧随调用结束。终端上的进程不受这个头影响 |
+| 文件接口可以读、删指定目录下的普通文件 | `screenshot()` | 目录由镜像的 `BOXD_EXTRA_FILE_ROOTS` 指定，默认没有。桌面镜像设为 `/tmp`。只能读（`GET /files`）和删单个普通文件，不能写、列目录、建目录、移动 |
+| 回收已结束的孤儿进程 | `stop()` 后再 `start()` 画面流；进程表里不再留僵尸进程 | 对所有调用方都生效。只回收不是 `boxd` 自己启动的进程，自己启动的命令的退出码不受影响 |
+
+为什么靠请求头区分：SDK 发前台命令和后台命令用的是同一个请求，区别只在客户端之后断不断开。envd 的做法是断开不杀进程，到命令的 `timeout` 才杀（`reference/sources/e2b/envd/process_start.go`）。`boxd` 对带头的请求照这个做。
+
+继续运行的进程受这些约束：
+
+| 约束 | 做法 |
+|---|---|
+| 到点结束 | 请求带 `timeout` 的，到点杀掉。`timeout=0` 的一直跑到被杀或箱子结束 |
+| 能看到、能杀 | 留在进程列表里，`commands.list`、`kill` 可用 |
+| 不拖住箱子 | 不算"忙"。没人访问的箱子照样按空闲回收 |
+| 数量上限 | 最多 32 个，超出的在断开时被杀。**只有单元测试，没有在真实 Runtime 上测** |
+| 随箱子结束 | 箱子结束时全部消失。`boxd` 退出或换会话时也会杀掉自己启动的进程 |
+| 输出 | 断开后的输出丢弃。不能重新接上（`commands.connect` 未实现） |
+
+现在 `/tmp` 下能经文件接口读到和删掉的东西（有 `box:files` 权限的调用方，SDK 和 agentbox 自己的文件接口都算）：
+
+| 能读、能删 | 读不到 |
+|---|---|
+| 截图、`sanddesk` 的日志、SDK 写的 `x11vnc_stderr.log` 和 `novnc.log`、X 的锁文件、Xfce 会话的 `.xfsm-ICE-*` 文件、箱内程序和命令留在 `/tmp` 的其他普通文件 | 画面流的密钥和 `sanddesk` 的状态（已移到 `~/.sanddesk`）、套接字、目录本身、经符号链接指到 `/tmp` 以外的文件、`/etc`、`/proc`、家目录 |
+
+还不通的：
+
+| 现象 | 原因 | 现在怎么用 |
+|---|---|---|
+| 默认端口的地址打不开 | 6080 不在 Runtime v2 允许的范围（8000 到 12000） | `stream.start(port=8081)` |
+| `dpi` 不生效 | Xfce 会话启动后把 DPI 设回 96 | 没有办法。原生的 `sanddesk start --dpi` 也一样 |
+| 浏览器打不开 `get_url()` | agentbox 对端口的每个请求都要认证 | 程序带访问令牌可以。人用 `CreateBoxTicket` 取一次性地址（只给登录的人，不给模型） |
+| Python SDK：用过 `require_auth=True` 之后，同一个沙箱里再不带它调用 `start()`，画面流仍要密码，密码是 `None` 这个词 | SDK 自己的行为，和 agentbox 无关。JS SDK 会换一个新密钥 | 每次都带 `require_auth=True`，或换一个沙箱 |
+
+两个 SDK 的差别，测试时看到的：JS SDK 启动 noVNC 代理时端口固定写 6080，不管 `start({port})` 传了什么，然后等的是传入的端口。镜像里的 `novnc_proxy` 替身同时在 8081 上提供画面，所以 `start({port: 8081})` 能通；没有这个替身 JS 就开不了 8081 的画面流。
+
+镜像里还为 SDK 留着的（细节在 `images/desktop/README.md`）：
+
+| 留着的 | 原因 |
+|---|---|
+| `/usr/local/bin/xdotool` 替身 | `write` 输入中文前先给字符分配按键，不然末尾的字偶尔丢。和 `boxd` 无关 |
+| `/opt/noVNC/utils/novnc_proxy` 替身 | 除 SDK 要的端口外同时在 8081 上提供画面。JS SDK 靠它才能用 8081 |
+| `LANG=C.UTF-8`、`net-tools` | 没有 UTF-8 环境 `write` 输入中文会报错；SDK 用 `netstat` 等端口 |
+
+0.1.7 去掉的：`Xvfb`、`startxfce4`、`xdpyinfo`、`gtk-launch`、`xdg-open` 的替身，以及环境变量 `SANDDESK_RESOLUTION`、`SANDDESK_DPI`。SDK 现在运行的是真命令。`sanddesk` 能认出 SDK 启动的桌面，两种用法操作的是同一个桌面。
+
+还没有验证的：
+
+- 经线上的 agentbox 跑 SDK（线上没开 E2B 入口，见上）。
+- `dpi` 在真实 Runtime 上的表现。
+- 后台进程 32 个的上限、后台命令更长的 `timeout`，在真实 Runtime 上（只有单元测试）。
+- x86-64，一小时以上的画面流，浏览器里用 `get_url()` 加一次性凭据打开画面。
+- JS SDK 在容器里运行（是在本机的 Node 上跑的）。
+
+空闲开销：桌面不随箱子启动。原生用法在第一次 `sanddesk start` 时启动，SDK 在 `create` 时启动。启动后不看画面时约 125 MiB 内存，CPU 不到一个核的 0.1%（本机 Docker 实测，0.1.6）。
 
 ---
 

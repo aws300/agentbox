@@ -64,6 +64,7 @@ agentbox 把这些问题回答一次，对每项能力、每个入口都用同�
 | `backend/` | agentbox 服务（Go）。`internal/tools/` 下每项能力一个子目录：`box`、`browser`、`search`、`toolset`、`agent`；`internal/entry/` 下每个入口一个子目录：`mcp`、`a2a`、`shell`、`ports`、`e2b` |
 | `viewer/` | 查看页：独立的小应用，用户登录并确认后观看浏览器 |
 | `images/base/` | 自定义 Runtime v2 环境的基础镜像和箱内守护进程 `boxd` |
+| `images/desktop/` | 自定义环境示例：按 E2B Desktop 的做法搭的 Linux 桌面（Xvfb、Xfce、x11vnc、noVNC），用 `sanddesk` 命令操作，经箱子端口观看 |
 | `sdk/` | 薄 SDK：Go、Python、TypeScript |
 | `examples/` | MCP 客户端配置、快速上手、Cedar 策略示例 |
 | `charts/` | Helm chart |
