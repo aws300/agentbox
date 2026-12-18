@@ -112,9 +112,8 @@ const (
 
 // TicketRedeemer consumes a one-time ticket. It returns the principal the
 // ticket was issued to, only if the ticket was issued for purpose, for the
-// box boxID and for port; anything else is an Unauthenticated error. It has
-// the same shape as the one of entry/shell, so one adapter of
-// box.RedeemTicket serves both (see entry/shell.TicketRedeemer).
+// box boxID and for port; anything else is an Unauthenticated error. The
+// integrator adapts box.RedeemTicket (see app.ticketRedeemer).
 type TicketRedeemer interface {
 	Redeem(ctx context.Context, ticket, purpose, boxID string, port int) (*core.Principal, error)
 }

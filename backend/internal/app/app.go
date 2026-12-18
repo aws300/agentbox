@@ -13,11 +13,14 @@
 // Where a request is authenticated:
 //
 //   - agentbox.v1 over gRPC, Connect and REST: grpcmux calls the verifier's
-//     AuthFunc.
+//     AuthFunc. The bidirectional streams (BoxService.Shell and
+//     ExecuteCommandStream) are also served as Connect over WebSocket, where
+//     a browser sends the Authorization header in the first message: the
+//     same AuthFunc, before anything of the call runs.
 //   - /mcp, /mcp/toolsets, /a2a: the verifier's HTTP middleware, which answers
 //     401 with the RFC 9728 challenge. An A2A agent card is public.
-//   - The WebSocket proxies and the sandbox domain: a bearer token when the
-//     client sends one, otherwise a one-time ticket redeemed by the handler.
+//   - The CDP proxy and the sandbox domain: a bearer token when the client
+//     sends one, otherwise a one-time ticket redeemed by the handler.
 //   - The E2B data plane on the sandbox domain (envd at port 49983, and a
 //     port with a traffic token): a per-sandbox token issued by the E2B
 //     control plane to a verified principal (entry/e2b.DataPlane).
@@ -47,7 +50,6 @@ import (
 	"github.com/aws300/agentbox/backend/internal/entry/e2b"
 	"github.com/aws300/agentbox/backend/internal/entry/mcp"
 	"github.com/aws300/agentbox/backend/internal/entry/ports"
-	"github.com/aws300/agentbox/backend/internal/entry/shell"
 	"github.com/aws300/agentbox/backend/internal/identity"
 	"github.com/aws300/agentbox/backend/internal/relay"
 	"github.com/aws300/agentbox/backend/internal/state"
@@ -63,6 +65,10 @@ import (
 // runtimeOptions are added to the Runtime v2 backend. Always empty outside
 // tests, which use it to run the boxd mode against a local daemon.
 var runtimeOptions []runtime.Option
+
+// boxHandlerOptions are added to the BoxService handler. Always empty outside
+// tests, which use it to shorten the limits of the bidirectional streams.
+var boxHandlerOptions []box.HandlerOption
 
 // drainStreamsGrace is how long after the server began to drain a stream that
 // has not ended by itself is ended with UNAVAILABLE.
@@ -165,6 +171,10 @@ func New(ctx context.Context, cfg *Config, ab *config.Config, opts ...grpcmux.Op
 
 	gs := grpcmux.NewServer(append([]grpcmux.Option{
 		grpcmux.WithConfig(&cfg.Apis),
+		// The bidirectional streams of agentbox.v1 as Connect over WebSocket,
+		// for browsers. Pages of other origins are refused unless
+		// apis.webSocket.allowedOrigins lists them.
+		grpcmux.WithConnectWebSocket(webSocketConfig(cfg)),
 		// Connect and REST JSON use the proto3 JSON names (lowerCamelCase).
 		grpcmux.WithUseCamelCase(),
 		// REST routes from the google.api.http annotations.
@@ -189,7 +199,7 @@ func New(ctx context.Context, cfg *Config, ab *config.Config, opts ...grpcmux.Op
 
 	gs.AddHealthChecker(store.Ping)
 
-	box.Register(gs, boxes, boxTickets)
+	box.Register(gs, boxes, boxTickets, boxHandlerOptions...)
 	browser.Register(gs, browsers)
 	search.Register(gs, searcher)
 	toolset.Register(gs, toolsets)
@@ -206,12 +216,14 @@ func New(ctx context.Context, cfg *Config, ab *config.Config, opts ...grpcmux.Op
 	gs.Handle("/mcp/toolsets/{name}", requestID(verifier.Middleware(toolsets.Handler())))
 	gs.Handle(a2a.PathPrefix, requestID(publicCards(verifier.Middleware(a2aHandler), a2aHandler)))
 
-	// WebSocket upgrades bypass grpcmux's middleware, so each proxy
-	// authenticates itself: a bearer token, or a one-time ticket.
+	// A WebSocket route bypasses grpcmux's middleware, so the CDP proxy
+	// authenticates itself: a bearer token, or a one-time ticket. It is the
+	// only such route. Every other upgrade goes on to the main handler: one
+	// for a sandbox host is taken by sandbox.route above, one for a
+	// bidirectional procedure of agentbox.v1 is a Connect call, and anything
+	// else is refused like any other request. A catch-all here would take
+	// the Connect calls away.
 	gs.HandleWebSocket("/v1/browsers/{browser_id}/cdp", optionalBearer(verifier, browsers.CDPHandler()))
-	gs.HandleWebSocket("/v1/boxes/{box_id}/shell",
-		optionalBearer(verifier, shell.NewHandler(boxes, ticketRedeemer{store: store})))
-	gs.HandleWebSocket("/", http.HandlerFunc(sandbox.upgrade))
 
 	err = startInternal(ctx, ab, verifier, browsers)
 	if err != nil {
@@ -221,6 +233,18 @@ func New(ctx context.Context, cfg *Config, ab *config.Config, opts ...grpcmux.Op
 	startReapers(ctx, boxes, browsers)
 
 	return gs, nil
+}
+
+// webSocketConfig is the configuration of Connect over WebSocket: the block
+// apis.webSocket of config.yaml when there is one, otherwise the default,
+// which accepts a page of the server's own host and clients that are not
+// browsers.
+func webSocketConfig(cfg *Config) grpcmux.WebSocketConfig {
+	if cfg.Apis.WebSocket != nil {
+		return *cfg.Apis.WebSocket
+	}
+
+	return grpcmux.WebSocketConfig{}
 }
 
 // newStore picks the state store: Redis when dependencies.redis is set,
@@ -337,13 +361,13 @@ func publicCards(authenticated, cards http.Handler) http.Handler {
 	})
 }
 
-// ticketRedeemer adapts box.RedeemTicket to the proxies: a ticket only counts
-// for the box and the port of the address it arrived on.
+// ticketRedeemer adapts box.RedeemTicket to the port proxy: a ticket only
+// counts for the box and the port of the address it arrived on.
 type ticketRedeemer struct {
 	store core.Store
 }
 
-// Redeem implements shell.TicketRedeemer and ports.TicketRedeemer.
+// Redeem implements ports.TicketRedeemer.
 func (t ticketRedeemer) Redeem(ctx context.Context, ticket, purpose, boxID string, port int) (*core.Principal, error) {
 	b, err := box.RedeemTicket(ctx, t.store, ticket, purpose)
 	if err != nil {
@@ -461,16 +485,4 @@ func (s *sandbox) route(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
-}
-
-// upgrade serves WebSocket upgrades that matched no proxy of the main domain:
-// a WebSocket to a port inside a box, or nothing.
-func (s *sandbox) upgrade(w http.ResponseWriter, r *http.Request) {
-	if h := s.handler(r); h != nil {
-		h.ServeHTTP(w, r)
-
-		return
-	}
-
-	http.NotFound(w, r)
 }

@@ -184,18 +184,19 @@ func TestTickets(t *testing.T) {
 	code := mustCreate(t, f, "a", CreateRequest{Environment: "code"})
 	rt := mustCreate(t, f, "a", CreateRequest{Environment: "tools"})
 
-	shell := &agentboxv1.CreateBoxTicketRequest{
-		BoxId: rt.ID, Purpose: agentboxv1.BoxTicketPurpose_BOX_TICKET_PURPOSE_SHELL,
+	port := &agentboxv1.CreateBoxTicketRequest{
+		BoxId: rt.ID, Purpose: agentboxv1.BoxTicketPurpose_BOX_TICKET_PURPOSE_PORT, Port: 8080,
 	}
 
-	res, err := h.CreateBoxTicket(ctx, shell)
+	// A port ticket: sandbox domain address, bound to the port.
+	res, err := h.CreateBoxTicket(ctx, port)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	u, err := url.Parse(res.GetUrl())
-	if err != nil || u.Scheme != "wss" || u.Host != "agentbox.example.com" || u.Path != "/v1/boxes/"+rt.ID+"/shell" {
-		t.Fatalf("shell url = %q, %v", res.GetUrl(), err)
+	if err != nil || u.Scheme != "https" || u.Host != "8080-"+rt.ID+".sandbox.example.net" || u.Path != "/" {
+		t.Fatalf("port url = %q, %v", res.GetUrl(), err)
 	}
 
 	ticket := u.Query().Get(TicketParam)
@@ -216,7 +217,7 @@ func TestTickets(t *testing.T) {
 
 	for range 8 {
 		wg.Go(func() {
-			b, rerr := RedeemTicket(context.Background(), f.store, ticket, TicketShell)
+			b, rerr := RedeemTicket(context.Background(), f.store, ticket, TicketPort)
 			if rerr == nil {
 				mu.Lock()
 				wins = append(wins, b)
@@ -237,54 +238,51 @@ func TestTickets(t *testing.T) {
 	b := wins[0]
 	p := b.Principal()
 
-	if b.BoxID != rt.ID || b.OwnerKey != "owner-a" || b.Purpose != TicketShell || b.Port != 0 ||
+	if b.BoxID != rt.ID || b.OwnerKey != "owner-a" || b.Purpose != TicketPort || b.Port != 8080 ||
 		p.OwnerKey != "owner-a" || !p.HasScope(core.ScopeBoxUse) || p.AWSTags["Project"] != "p1" ||
 		!p.ExpiresAt.Equal(f.principal("a").ExpiresAt) {
 		t.Fatalf("binding = %+v", b)
 	}
 
-	conn, err := f.svc.Shell(core.WithPrincipal(context.Background(), p), b.BoxID, TermSize{})
-	if err != nil || conn == nil {
-		t.Fatalf("Shell as the ticket's principal: %v", err)
+	pt, err := f.svc.Port(core.WithPrincipal(context.Background(), p), b.BoxID, b.Port)
+	if err != nil || pt == nil {
+		t.Fatalf("Port as the ticket's principal: %v", err)
 	}
 
-	// A port ticket: sandbox domain address, bound to the port, not usable
-	// for another purpose.
-	res, err = h.CreateBoxTicket(ctx, &agentboxv1.CreateBoxTicketRequest{
-		BoxId: rt.ID, Purpose: agentboxv1.BoxTicketPurpose_BOX_TICKET_PURPOSE_PORT, Port: 8080,
-	})
+	// A ticket is not usable for anything but what it was issued for, and
+	// the attempt consumes it.
+	res, err = h.CreateBoxTicket(ctx, port)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if !strings.HasPrefix(res.GetUrl(), "https://8080-"+rt.ID+".sandbox.example.net/?ticket=") {
-		t.Fatalf("port url = %q", res.GetUrl())
-	}
+	other := res.GetUrl()[strings.Index(res.GetUrl(), "=")+1:]
 
-	portTicket := res.GetUrl()[strings.Index(res.GetUrl(), "=")+1:]
-
-	_, err = RedeemTicket(context.Background(), f.store, portTicket, TicketShell)
+	_, err = RedeemTicket(context.Background(), f.store, other, "shell")
 	wantCode(t, err, core.CodeUnauthenticated)
 
-	_, err = RedeemTicket(context.Background(), f.store, portTicket, TicketPort)
-	wantCode(t, err, core.CodeUnauthenticated) // consumed by the wrong use
+	_, err = RedeemTicket(context.Background(), f.store, other, TicketPort)
+	wantCode(t, err, core.CodeUnauthenticated)
 
-	// Refusals.
+	// Refusals. There is no ticket for the shell: it is BoxService.Shell.
+	_, err = h.CreateBoxTicket(ctx, &agentboxv1.CreateBoxTicketRequest{BoxId: rt.ID, Purpose: 1})
+	wantStatus(t, err, codes.InvalidArgument)
+
 	_, err = h.CreateBoxTicket(ctx, &agentboxv1.CreateBoxTicketRequest{
 		BoxId: rt.ID, Purpose: agentboxv1.BoxTicketPurpose_BOX_TICKET_PURPOSE_PORT, Port: 9000,
 	})
 	wantStatus(t, err, codes.NotFound)
 
-	shell.BoxId = code.ID
-	_, err = h.CreateBoxTicket(ctx, shell)
-	wantStatus(t, err, codes.FailedPrecondition)
-
-	shell.BoxId = rt.ID
-	_, err = h.CreateBoxTicket(f.ctx("b"), shell)
+	port.BoxId = code.ID
+	_, err = h.CreateBoxTicket(ctx, port)
 	wantStatus(t, err, codes.NotFound)
 
-	f.authz.Deny = map[core.Action]bool{core.ActionBoxShell: true}
-	_, err = h.CreateBoxTicket(ctx, shell)
+	port.BoxId = rt.ID
+	_, err = h.CreateBoxTicket(f.ctx("b"), port)
+	wantStatus(t, err, codes.NotFound)
+
+	f.authz.Deny = map[core.Action]bool{core.ActionBoxPort: true}
+	_, err = h.CreateBoxTicket(ctx, port)
 	wantStatus(t, err, codes.PermissionDenied)
 
 	f.authz.Deny = nil
@@ -293,11 +291,11 @@ func TestTickets(t *testing.T) {
 	short := f.principal("a")
 	short.ExpiresAt = time.Now().Add(5 * time.Second)
 
-	res, err = h.CreateBoxTicket(coretest.Ctx(short), shell)
+	res, err = h.CreateBoxTicket(coretest.Ctx(short), port)
 	if err != nil || time.Until(res.GetExpireTime().AsTime()) > 5*time.Second {
 		t.Fatalf("ticket outlives the token: %v, %v", res.GetExpireTime().AsTime(), err)
 	}
 
-	_, err = RedeemTicket(context.Background(), f.store, "", TicketShell)
+	_, err = RedeemTicket(context.Background(), f.store, "", TicketPort)
 	wantCode(t, err, core.CodeUnauthenticated)
 }

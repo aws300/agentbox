@@ -93,9 +93,9 @@ service BoxService {
     };
   }
 
-  // CreateBoxTicket issues a one-time ticket for a WebSocket client that cannot set an
-  // Authorization header (the interactive shell, a port address). The ticket is bound to
-  // the box, the action and the caller, is consumed by the first connection, and expires
+  // CreateBoxTicket issues a one-time ticket for a page that cannot set an Authorization
+  // header: the address of a port inside the box, on the sandbox domain. The ticket is bound
+  // to the box, the port and the caller, is consumed by the first connection, and expires
   // after at most 60 seconds. It is never returned by an MCP tool.
   rpc CreateBoxTicket(CreateBoxTicketRequest) returns (CreateBoxTicketResponse) {
     option (google.api.http) = {
@@ -103,6 +103,31 @@ service BoxService {
       body: "*"
     };
   }
+
+  // ExecuteCommandStream runs a shell command whose standard input the caller feeds while it
+  // runs. The first request message is start; then stdin chunks, at most one close_stdin and
+  // any number of signals. Ending the request side also closes stdin. The responses are those
+  // of ExecuteCommand: the last event is exit. Leaving the call ends the command.
+  //
+  // Only environments whose backend can feed a running command take it (BoxCapabilities.stdin:
+  // Runtime v2 with the box daemon). The others answer FAILED_PRECONDITION with a message
+  // that starts with the word stdin_not_supported; use ExecuteCommand there.
+  //
+  // A bidirectional stream: gRPC, Connect over HTTP/2, or Connect over WebSocket (the only
+  // form a browser can use), where the Authorization header travels in the first WebSocket
+  // message. It has no REST route. A caller that stops reading is cut off with ABORTED and
+  // the word slow_reader; a stream older than one hour ends with DEADLINE_EXCEEDED and the
+  // word max_stream_age.
+  rpc ExecuteCommandStream(stream ExecuteCommandStreamRequest) returns (stream ExecuteCommandStreamResponse);
+
+  // Shell opens the interactive shell of the box: a login shell on a terminal. The first
+  // request message is start; then terminal input and resizes. The responses are terminal
+  // output and, when the shell exits, exit as the last message. Leaving the call ends the
+  // shell. Environments without a shell (BoxCapabilities.shell) answer FAILED_PRECONDITION.
+  //
+  // The transports, the slow_reader cut-off and the one-hour max_stream_age are those of
+  // ExecuteCommandStream. It is never offered as an MCP tool.
+  rpc Shell(stream ShellRequest) returns (stream ShellResponse);
 }
 
 // BoxState is the lifecycle state of a box.
@@ -140,6 +165,8 @@ message BoxCapabilities {
   bool shell = 4;
   // Ports inside the box that can be reached through the sandbox domain.
   repeated int32 ports = 5;
+  // A running command can be fed standard input (ExecuteCommandStream).
+  bool stdin = 6;
 }
 
 message CreateBoxRequest {
@@ -329,9 +356,11 @@ message RemoveFilesResponse {}
 
 // BoxTicketPurpose is what a box ticket may be used for.
 enum BoxTicketPurpose {
+  // 1 was the interactive shell's own WebSocket route, replaced by BoxService.Shell.
+  reserved 1;
+  reserved "BOX_TICKET_PURPOSE_SHELL";
+
   BOX_TICKET_PURPOSE_UNSPECIFIED = 0;
-  // The interactive shell WebSocket, /v1/boxes/{box_id}/shell.
-  BOX_TICKET_PURPOSE_SHELL = 1;
   // A port inside the box, served from the sandbox domain.
   BOX_TICKET_PURPOSE_PORT = 2;
 }
@@ -345,7 +374,7 @@ message CreateBoxTicketRequest {
     defined_only: true
     not_in: [0]
   }];
-  // Required for BOX_TICKET_PURPOSE_PORT.
+  // Required: a port the environment declares.
   int32 port = 3 [(buf.validate.field).int32 = {
     gte: 0
     lte: 65535
@@ -358,3 +387,76 @@ message CreateBoxTicketResponse {
   string url = 1;
   google.protobuf.Timestamp expire_time = 2;
 }
+
+// ExecSignal is a signal for a running command.
+enum ExecSignal {
+  EXEC_SIGNAL_UNSPECIFIED = 0;
+  // SIGTERM, to the command and the processes it started.
+  EXEC_SIGNAL_TERM = 1;
+  // SIGKILL.
+  EXEC_SIGNAL_KILL = 2;
+}
+
+// ExecuteCommandStreamRequest is one message of the request side of ExecuteCommandStream.
+message ExecuteCommandStreamRequest {
+  oneof input {
+    option (buf.validate.oneof).required = true;
+    // The first message, and only the first: the command to run.
+    ExecuteCommandRequest start = 1;
+    // Bytes for the command's standard input.
+    bytes stdin = 2 [(buf.validate.field).bytes.max_len = 1048576];
+    // End of standard input. Ending the request side of the stream does the same.
+    bool close_stdin = 3 [(buf.validate.field).bool.const = true];
+    ExecSignal signal = 4 [(buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
+    }];
+  }
+}
+
+message ExecuteCommandStreamResponse {
+  ExecEvent event = 1;
+}
+
+// TerminalSize is the size of a terminal in character cells. Zero means the box's default.
+message TerminalSize {
+  uint32 cols = 1 [(buf.validate.field).uint32.lte = 1000];
+  uint32 rows = 2 [(buf.validate.field).uint32.lte = 1000];
+}
+
+// ShellStart is the first message of Shell.
+message ShellStart {
+  string box_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Optional.
+  TerminalSize size = 2;
+}
+
+// ShellRequest is one message of the request side of Shell.
+message ShellRequest {
+  oneof input {
+    option (buf.validate.oneof).required = true;
+    // The first message, and only the first.
+    ShellStart start = 1;
+    // Terminal input.
+    bytes data = 2 [(buf.validate.field).bytes.max_len = 1048576];
+    TerminalSize resize = 3;
+  }
+}
+
+// ShellResponse is one message of the response side of Shell.
+message ShellResponse {
+  oneof output {
+    // Terminal output.
+    bytes data = 1;
+    // The shell exited. Always the last message.
+    ShellExit exit = 2;
+  }
+}
+
+// ShellExit says that the shell of the box exited by itself. A shell that ended for any other
+// reason ends the call with an error instead. The exit code is not reported: the box daemon
+// does not pass it on.
+message ShellExit {}

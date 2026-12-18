@@ -378,7 +378,17 @@ func (s *Service) ExecuteCommand(ctx context.Context, boxID string, req CommandR
 		return core.Invalid("timeout must not be negative")
 	}
 
-	return s.call(ctx, t, core.ActionBoxExec, "execute_command", func(ctx context.Context) error {
+	step := "execute_command"
+
+	if req.Input != nil {
+		if !t.caps.Stdin {
+			return stdinNotSupported(t.sess.Env.Name)
+		}
+
+		step = "execute_command_stream"
+	}
+
+	return s.call(ctx, t, core.ActionBoxExec, step, func(ctx context.Context) error {
 		return t.be.ExecuteCommand(ctx, t.sess, req, emit)
 	})
 }

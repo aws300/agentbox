@@ -301,7 +301,9 @@ func (f *fakeEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		http.NotFound(w, r)
+		if !f.serveInput(w, r) { // stdin_test.go
+			http.NotFound(w, r)
+		}
 	}
 }
 
@@ -369,6 +371,10 @@ func (f *fakeEndpoint) serveStart(w http.ResponseWriter, r *http.Request) {
 	event(map[string]any{"start": map[string]any{"pid": 7}})
 
 	switch {
+	case strings.Contains(command, "feed"):
+		f.serveFed(w, req.Stdin != nil && *req.Stdin) // stdin_test.go
+
+		return
 	case strings.Contains(command, "timeout-in-stream"):
 		writeEnvelope(w, 2, map[string]any{"error": map[string]any{"code": "deadline_exceeded", "message": "late"}})
 

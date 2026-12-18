@@ -179,6 +179,7 @@ func (b *Backend) Capabilities(env *config.Environment) box.Capabilities {
 
 	if daemonOf(env) == daemonBoxd {
 		caps.Shell = true
+		caps.Stdin = true
 		caps.Ports = append([]int(nil), env.Runtime.Ports...)
 	}
 
@@ -381,7 +382,12 @@ func (b *Backend) ExecuteCommand(
 			return err
 		}
 
-		return d.exec(ctx, req.Command, workdirOf(s.Env), timeout, emit)
+		return d.exec(ctx, req.Command, workdirOf(s.Env), timeout, req.Input, emit)
+	}
+
+	if req.Input != nil {
+		// InvokeAgentRuntimeCommand carries no standard input.
+		return core.Unsupported("stdin_not_supported: environment %q cannot feed a running command", s.Env.Name)
 	}
 
 	t, err := targetOf(s)

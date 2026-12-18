@@ -86,6 +86,9 @@ type Capabilities struct {
 	BinaryFiles    bool
 	Shell          bool
 	Ports          []int
+	// Stdin: a running command can be fed standard input
+	// (CommandRequest.Input).
+	Stdin bool
 }
 
 // CreateRequest selects an environment by name. Nothing else about the box
@@ -130,6 +133,10 @@ type CommandRequest struct {
 	Command string
 	// Timeout zero means the backend's default.
 	Timeout time.Duration
+	// Input, when not nil, feeds the running command: see CommandInput.
+	// Only environments with Capabilities.Stdin take one; the others answer
+	// Unsupported, with the word stdin_not_supported.
+	Input <-chan CommandInput
 }
 
 // Event is one event of an execution. Exactly one field is set.

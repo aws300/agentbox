@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
+	"connectrpc.com/connect/v2"
 	"github.com/ti/common-go/grpcmux"
 
 	"github.com/aws300/agentbox/backend/internal/app"
@@ -102,6 +102,14 @@ func startLive(t *testing.T, is *issuer, environments string) string {
 func startLiveWith(t *testing.T, is *issuer, environments, sandbox string) string {
 	t.Helper()
 
+	return startLiveOn(t, is, environments, sandbox, grpcmux.WithGrpcAddr(freeAddr(t)))
+}
+
+// startLiveOn is startLiveWith with more options of the server, which come
+// after the test's own listeners.
+func startLiveOn(t *testing.T, is *issuer, environments, sandbox string, opts ...grpcmux.Option) string {
+	t.Helper()
+
 	httpAddr := freeAddr(t)
 	base := "http://" + strings.Replace(httpAddr, "127.0.0.1", "localhost", 1)
 
@@ -139,8 +147,9 @@ quotas: {max_boxes: 10}
 
 	cfg := app.DefaultConfig()
 
-	gs, err := app.New(context.Background(), &cfg, ab,
-		grpcmux.WithHTTPAddr(httpAddr), grpcmux.WithGrpcAddr(freeAddr(t)), grpcmux.WithMetricsAddr(freeAddr(t)))
+	gs, err := app.New(context.Background(), &cfg, ab, append([]grpcmux.Option{
+		grpcmux.WithHTTPAddr(httpAddr), grpcmux.WithMetricsAddr(freeAddr(t)),
+	}, opts...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -602,8 +611,8 @@ func TestLiveRuntimeCommand(t *testing.T) { //nolint:paralleltest // one server,
 	b.common("tools-command", name, bob)
 
 	// No shell and no ports in this mode.
-	if r := call(t, http.MethodPost, base+"/v1/boxes/"+b.id+":ticket", alice, `{"purpose":"BOX_TICKET_PURPOSE_SHELL"}`); r.status == http.StatusOK {
-		t.Errorf("a shell ticket was issued in command mode: %s", r.body)
+	if _, _, err := shellSession(t.Context(), wsBoxClient(base, ""), alice, b.id); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Errorf("a shell in command mode: %v", err)
 	}
 
 	if os.Getenv("AGENTBOX_LIVE_LONG") == "1" {
@@ -716,108 +725,34 @@ func TestLiveRuntimeSandboxSuffix(t *testing.T) { //nolint:paralleltest // one s
 	}
 }
 
-// liveShell opens the interactive shell through agentbox's WebSocket proxy,
-// once with a one-time ticket and once with a bearer token.
+// liveShell opens the interactive shell, BoxService.Shell, as Connect over
+// WebSocket with the access token in the first message, as a browser does.
 func liveShell(t *testing.T, b *liveBox, other string) {
 	t.Helper()
 
-	wsBase := "ws" + strings.TrimPrefix(b.base, "http")
+	client := wsBoxClient(b.base, "")
+	begin := time.Now()
 
-	session := func(t *testing.T, address string, header http.Header) {
-		t.Helper()
-
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-
-		begin := time.Now()
-
-		//nolint:bodyclose // Dial closes the response body
-		conn, res, err := websocket.Dial(ctx, address, &websocket.DialOptions{HTTPHeader: header})
-		if err != nil {
-			status := 0
-			if res != nil {
-				status = res.StatusCode
-			}
-
-			t.Fatalf("shell handshake: status %d: %v", status, err)
-		}
-
-		defer func() { _ = conn.CloseNow() }()
-
-		t.Logf("MEASURE shell handshake: %s", time.Since(begin).Round(time.Millisecond))
-
-		err = conn.Write(ctx, websocket.MessageText, []byte(`{"type":"resize","cols":132,"rows":43}`))
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		err = conn.Write(ctx, websocket.MessageBinary, []byte("echo shell-$((6*7)) size=$(stty size); exit\n"))
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		var out bytes.Buffer
-
-		for {
-			_, data, rerr := conn.Read(ctx)
-			if rerr != nil {
-				if websocket.CloseStatus(rerr) != websocket.StatusNormalClosure {
-					t.Errorf("the shell did not end with a normal closure: %v", rerr)
-				}
-
-				break
-			}
-
-			out.Write(data)
-		}
-
-		if !strings.Contains(out.String(), "shell-42") || !strings.Contains(out.String(), "size=43 132") {
-			t.Errorf("shell output: %q", out.String())
-		}
+	out, exited, err := shellSession(t.Context(), client, b.token, b.id)
+	if err != nil {
+		t.Fatalf("shell: %v", err)
 	}
 
-	t.Run("ticket", func(t *testing.T) { //nolint:paralleltest // shares the box
-		u := b.ticketURL("BOX_TICKET_PURPOSE_SHELL", 0)
-		address := wsBase + u.Path + "?" + u.RawQuery
+	t.Logf("MEASURE shell session: %s", time.Since(begin).Round(time.Millisecond))
 
-		session(t, address, nil)
+	if !strings.Contains(out, "shell-42") || !strings.Contains(out, "size=43 132") || !exited {
+		t.Errorf("shell output: %q, exit message %v", out, exited)
+	}
 
-		// A ticket is spent by its first use.
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
+	_, _, err = shellSession(t.Context(), client, other, b.id)
+	if connect.CodeOf(err) != connect.CodeNotFound {
+		t.Errorf("another principal: %v", err)
+	}
 
-		//nolint:bodyclose // Dial closes the response body
-		conn, res, err := websocket.Dial(ctx, address, nil)
-		if err == nil {
-			_ = conn.CloseNow()
-
-			t.Fatal("a spent ticket opened a shell")
-		}
-
-		if res == nil || res.StatusCode != http.StatusUnauthorized {
-			t.Errorf("a spent ticket: %v", err)
-		}
-	})
-
-	t.Run("bearer", func(t *testing.T) { //nolint:paralleltest // shares the box
-		session(t, wsBase+"/v1/boxes/"+b.id+"/shell", http.Header{"Authorization": {"Bearer " + b.token}})
-
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-
-		//nolint:bodyclose // Dial closes the response body
-		conn, res, err := websocket.Dial(ctx, wsBase+"/v1/boxes/"+b.id+"/shell",
-			&websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + other}}})
-		if err == nil {
-			_ = conn.CloseNow()
-
-			t.Fatal("another principal opened the shell")
-		}
-
-		if res == nil || res.StatusCode != http.StatusNotFound {
-			t.Errorf("another principal: %v", err)
-		}
-	})
+	_, _, err = shellSession(t.Context(), client, "", b.id)
+	if connect.CodeOf(err) != connect.CodeUnauthenticated {
+		t.Errorf("without a token: %v", err)
+	}
 }
 
 // portRequest sends a request to the local server as if it had arrived on

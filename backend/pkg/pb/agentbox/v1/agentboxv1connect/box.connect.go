@@ -46,6 +46,11 @@ const (
 	BoxServiceRemoveFilesProcedure = "/agentbox.v1.BoxService/RemoveFiles"
 	// BoxServiceCreateBoxTicketProcedure is the procedure name of the BoxService's CreateBoxTicket RPC.
 	BoxServiceCreateBoxTicketProcedure = "/agentbox.v1.BoxService/CreateBoxTicket"
+	// BoxServiceExecuteCommandStreamProcedure is the procedure name of the BoxService's
+	// ExecuteCommandStream RPC.
+	BoxServiceExecuteCommandStreamProcedure = "/agentbox.v1.BoxService/ExecuteCommandStream"
+	// BoxServiceShellProcedure is the procedure name of the BoxService's Shell RPC.
+	BoxServiceShellProcedure = "/agentbox.v1.BoxService/Shell"
 )
 
 var (
@@ -126,6 +131,20 @@ var (
 			Procedure:  BoxServiceCreateBoxTicketProcedure,
 		}
 	})
+	boxServiceExecuteCommandStreamSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeBidi,
+			Schema:     v1.File_agentbox_v1_box_proto.Services().ByName("BoxService").Methods().ByName("ExecuteCommandStream"),
+			Procedure:  BoxServiceExecuteCommandStreamProcedure,
+		}
+	})
+	boxServiceShellSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeBidi,
+			Schema:     v1.File_agentbox_v1_box_proto.Services().ByName("BoxService").Methods().ByName("Shell"),
+			Procedure:  BoxServiceShellProcedure,
+		}
+	})
 )
 
 // BoxServiceClient is a client for the agentbox.v1.BoxService service.
@@ -155,11 +174,34 @@ type BoxServiceClient interface {
 	ListFiles(context.Context, *v1.ListFilesRequest) (*v1.ListFilesResponse, error)
 	// RemoveFiles deletes files in the box.
 	RemoveFiles(context.Context, *v1.RemoveFilesRequest) (*v1.RemoveFilesResponse, error)
-	// CreateBoxTicket issues a one-time ticket for a WebSocket client that cannot set an
-	// Authorization header (the interactive shell, a port address). The ticket is bound to
-	// the box, the action and the caller, is consumed by the first connection, and expires
+	// CreateBoxTicket issues a one-time ticket for a page that cannot set an Authorization
+	// header: the address of a port inside the box, on the sandbox domain. The ticket is bound
+	// to the box, the port and the caller, is consumed by the first connection, and expires
 	// after at most 60 seconds. It is never returned by an MCP tool.
 	CreateBoxTicket(context.Context, *v1.CreateBoxTicketRequest) (*v1.CreateBoxTicketResponse, error)
+	// ExecuteCommandStream runs a shell command whose standard input the caller feeds while it
+	// runs. The first request message is start; then stdin chunks, at most one close_stdin and
+	// any number of signals. Ending the request side also closes stdin. The responses are those
+	// of ExecuteCommand: the last event is exit. Leaving the call ends the command.
+	//
+	// Only environments whose backend can feed a running command take it (BoxCapabilities.stdin:
+	// Runtime v2 with the box daemon). The others answer FAILED_PRECONDITION with a message
+	// that starts with the word stdin_not_supported; use ExecuteCommand there.
+	//
+	// A bidirectional stream: gRPC, Connect over HTTP/2, or Connect over WebSocket (the only
+	// form a browser can use), where the Authorization header travels in the first WebSocket
+	// message. It has no REST route. A caller that stops reading is cut off with ABORTED and
+	// the word slow_reader; a stream older than one hour ends with DEADLINE_EXCEEDED and the
+	// word max_stream_age.
+	ExecuteCommandStream(context.Context) (BoxServiceExecuteCommandStreamClientStream, error)
+	// Shell opens the interactive shell of the box: a login shell on a terminal. The first
+	// request message is start; then terminal input and resizes. The responses are terminal
+	// output and, when the shell exits, exit as the last message. Leaving the call ends the
+	// shell. Environments without a shell (BoxCapabilities.shell) answer FAILED_PRECONDITION.
+	//
+	// The transports, the slow_reader cut-off and the one-hour max_stream_age are those of
+	// ExecuteCommandStream. It is never offered as an MCP tool.
+	Shell(context.Context) (BoxServiceShellClientStream, error)
 }
 
 // NewBoxServiceClient constructs a client for the agentbox.v1.BoxService service. Multiple service
@@ -209,6 +251,79 @@ func (s BoxServiceExecuteCommandClientStream) Close() error {
 	return s.stream.Close()
 }
 
+// BoxServiceExecuteCommandStreamClientStream is the client stream for the BoxService's
+// ExecuteCommandStream RPC.
+type BoxServiceExecuteCommandStreamClientStream struct {
+	stream connect.ClientStream
+}
+
+// SendHeaders opens the stream and flushes the request headers without a message. The first Send or
+// Receive does this implicitly.
+func (s BoxServiceExecuteCommandStreamClientStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a request message to the server.
+func (s BoxServiceExecuteCommandStreamClientStream) Send(req *v1.ExecuteCommandStreamRequest) error {
+	return s.stream.Send(req)
+}
+
+// CloseSend closes the request side of the stream.
+func (s BoxServiceExecuteCommandStreamClientStream) CloseSend() error {
+	return s.stream.CloseSend()
+}
+
+// Receive returns the next response message from the server.
+func (s BoxServiceExecuteCommandStreamClientStream) Receive() (*v1.ExecuteCommandStreamResponse, error) {
+	var res v1.ExecuteCommandStreamResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s BoxServiceExecuteCommandStreamClientStream) Close() error {
+	return s.stream.Close()
+}
+
+// BoxServiceShellClientStream is the client stream for the BoxService's Shell RPC.
+type BoxServiceShellClientStream struct {
+	stream connect.ClientStream
+}
+
+// SendHeaders opens the stream and flushes the request headers without a message. The first Send or
+// Receive does this implicitly.
+func (s BoxServiceShellClientStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a request message to the server.
+func (s BoxServiceShellClientStream) Send(req *v1.ShellRequest) error {
+	return s.stream.Send(req)
+}
+
+// CloseSend closes the request side of the stream.
+func (s BoxServiceShellClientStream) CloseSend() error {
+	return s.stream.CloseSend()
+}
+
+// Receive returns the next response message from the server.
+func (s BoxServiceShellClientStream) Receive() (*v1.ShellResponse, error) {
+	var res v1.ShellResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s BoxServiceShellClientStream) Close() error {
+	return s.stream.Close()
+}
+
 // BoxServiceHandler is an implementation of the agentbox.v1.BoxService service.
 type BoxServiceHandler interface {
 	// CreateBox creates a box. With a name, a retry by the same principal with the same
@@ -236,11 +351,34 @@ type BoxServiceHandler interface {
 	ListFiles(context.Context, *v1.ListFilesRequest) (*v1.ListFilesResponse, error)
 	// RemoveFiles deletes files in the box.
 	RemoveFiles(context.Context, *v1.RemoveFilesRequest) (*v1.RemoveFilesResponse, error)
-	// CreateBoxTicket issues a one-time ticket for a WebSocket client that cannot set an
-	// Authorization header (the interactive shell, a port address). The ticket is bound to
-	// the box, the action and the caller, is consumed by the first connection, and expires
+	// CreateBoxTicket issues a one-time ticket for a page that cannot set an Authorization
+	// header: the address of a port inside the box, on the sandbox domain. The ticket is bound
+	// to the box, the port and the caller, is consumed by the first connection, and expires
 	// after at most 60 seconds. It is never returned by an MCP tool.
 	CreateBoxTicket(context.Context, *v1.CreateBoxTicketRequest) (*v1.CreateBoxTicketResponse, error)
+	// ExecuteCommandStream runs a shell command whose standard input the caller feeds while it
+	// runs. The first request message is start; then stdin chunks, at most one close_stdin and
+	// any number of signals. Ending the request side also closes stdin. The responses are those
+	// of ExecuteCommand: the last event is exit. Leaving the call ends the command.
+	//
+	// Only environments whose backend can feed a running command take it (BoxCapabilities.stdin:
+	// Runtime v2 with the box daemon). The others answer FAILED_PRECONDITION with a message
+	// that starts with the word stdin_not_supported; use ExecuteCommand there.
+	//
+	// A bidirectional stream: gRPC, Connect over HTTP/2, or Connect over WebSocket (the only
+	// form a browser can use), where the Authorization header travels in the first WebSocket
+	// message. It has no REST route. A caller that stops reading is cut off with ABORTED and
+	// the word slow_reader; a stream older than one hour ends with DEADLINE_EXCEEDED and the
+	// word max_stream_age.
+	ExecuteCommandStream(context.Context, BoxServiceExecuteCommandStreamServerStream) error
+	// Shell opens the interactive shell of the box: a login shell on a terminal. The first
+	// request message is start; then terminal input and resizes. The responses are terminal
+	// output and, when the shell exits, exit as the last message. Leaving the call ends the
+	// shell. Environments without a shell (BoxCapabilities.shell) answer FAILED_PRECONDITION.
+	//
+	// The transports, the slow_reader cut-off and the one-hour max_stream_age are those of
+	// ExecuteCommandStream. It is never offered as an MCP tool.
+	Shell(context.Context, BoxServiceShellServerStream) error
 }
 
 // RegisterBoxServiceHandler registers svc as the agentbox.v1.BoxService implementation on server.
@@ -258,6 +396,8 @@ func RegisterBoxServiceHandler(server *connect.Server, svc BoxServiceHandler) {
 		connect.Method{Spec: boxServiceListFilesSpec(), Handler: adapter.listFiles},
 		connect.Method{Spec: boxServiceRemoveFilesSpec(), Handler: adapter.removeFiles},
 		connect.Method{Spec: boxServiceCreateBoxTicketSpec(), Handler: adapter.createBoxTicket},
+		connect.Method{Spec: boxServiceExecuteCommandStreamSpec(), Handler: adapter.executeCommandStream},
+		connect.Method{Spec: boxServiceShellSpec(), Handler: adapter.shell},
 	)
 }
 
@@ -289,6 +429,55 @@ func (s BoxServiceExecuteCommandServerStream) SendHeaders() error {
 
 // Send sends a response message to the client.
 func (s BoxServiceExecuteCommandServerStream) Send(res *v1.ExecuteCommandResponse) error {
+	return s.stream.Send(res)
+}
+
+// BoxServiceExecuteCommandStreamServerStream is the server stream for the BoxService's
+// ExecuteCommandStream RPC.
+type BoxServiceExecuteCommandStreamServerStream struct {
+	stream connect.ServerStream
+}
+
+// Receive returns the next request message from the client.
+func (s BoxServiceExecuteCommandStreamServerStream) Receive() (*v1.ExecuteCommandStreamRequest, error) {
+	var req v1.ExecuteCommandStreamRequest
+	if err := s.stream.Receive(&req); err != nil {
+		return nil, err
+	}
+	return &req, nil
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s BoxServiceExecuteCommandStreamServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s BoxServiceExecuteCommandStreamServerStream) Send(res *v1.ExecuteCommandStreamResponse) error {
+	return s.stream.Send(res)
+}
+
+// BoxServiceShellServerStream is the server stream for the BoxService's Shell RPC.
+type BoxServiceShellServerStream struct {
+	stream connect.ServerStream
+}
+
+// Receive returns the next request message from the client.
+func (s BoxServiceShellServerStream) Receive() (*v1.ShellRequest, error) {
+	var req v1.ShellRequest
+	if err := s.stream.Receive(&req); err != nil {
+		return nil, err
+	}
+	return &req, nil
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s BoxServiceShellServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s BoxServiceShellServerStream) Send(res *v1.ShellResponse) error {
 	return s.stream.Send(res)
 }
 
@@ -337,6 +526,14 @@ func (UnimplementedBoxServiceHandler) RemoveFiles(context.Context, *v1.RemoveFil
 
 func (UnimplementedBoxServiceHandler) CreateBoxTicket(context.Context, *v1.CreateBoxTicketRequest) (*v1.CreateBoxTicketResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "agentbox.v1.BoxService.CreateBoxTicket is not implemented")
+}
+
+func (UnimplementedBoxServiceHandler) ExecuteCommandStream(context.Context, BoxServiceExecuteCommandStreamServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "agentbox.v1.BoxService.ExecuteCommandStream is not implemented")
+}
+
+func (UnimplementedBoxServiceHandler) Shell(context.Context, BoxServiceShellServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "agentbox.v1.BoxService.Shell is not implemented")
 }
 
 type boxServiceClient struct {
@@ -429,6 +626,22 @@ func (c *boxServiceClient) CreateBoxTicket(ctx context.Context, req *v1.CreateBo
 		return nil, err
 	}
 	return &res, nil
+}
+
+func (c *boxServiceClient) ExecuteCommandStream(ctx context.Context) (BoxServiceExecuteCommandStreamClientStream, error) {
+	stream, err := c.client.CallClientStream(ctx, boxServiceExecuteCommandStreamSpec())
+	if err != nil {
+		return BoxServiceExecuteCommandStreamClientStream{}, err
+	}
+	return BoxServiceExecuteCommandStreamClientStream{stream: stream}, nil
+}
+
+func (c *boxServiceClient) Shell(ctx context.Context) (BoxServiceShellClientStream, error) {
+	stream, err := c.client.CallClientStream(ctx, boxServiceShellSpec())
+	if err != nil {
+		return BoxServiceShellClientStream{}, err
+	}
+	return BoxServiceShellClientStream{stream: stream}, nil
 }
 
 type boxServiceHandler struct{ svc BoxServiceHandler }
@@ -555,4 +768,12 @@ func (h boxServiceHandler) createBoxTicket(ctx context.Context, _ connect.Spec, 
 		return err
 	}
 	return stream.Send(res)
+}
+
+func (h boxServiceHandler) executeCommandStream(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	return h.svc.ExecuteCommandStream(ctx, BoxServiceExecuteCommandStreamServerStream{stream: stream})
+}
+
+func (h boxServiceHandler) shell(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	return h.svc.Shell(ctx, BoxServiceShellServerStream{stream: stream})
 }

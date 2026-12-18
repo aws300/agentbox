@@ -139,8 +139,6 @@ type BoxTicketPurpose int32
 
 const (
 	BoxTicketPurpose_BOX_TICKET_PURPOSE_UNSPECIFIED BoxTicketPurpose = 0
-	// The interactive shell WebSocket, /v1/boxes/{box_id}/shell.
-	BoxTicketPurpose_BOX_TICKET_PURPOSE_SHELL BoxTicketPurpose = 1
 	// A port inside the box, served from the sandbox domain.
 	BoxTicketPurpose_BOX_TICKET_PURPOSE_PORT BoxTicketPurpose = 2
 )
@@ -149,12 +147,10 @@ const (
 var (
 	BoxTicketPurpose_name = map[int32]string{
 		0: "BOX_TICKET_PURPOSE_UNSPECIFIED",
-		1: "BOX_TICKET_PURPOSE_SHELL",
 		2: "BOX_TICKET_PURPOSE_PORT",
 	}
 	BoxTicketPurpose_value = map[string]int32{
 		"BOX_TICKET_PURPOSE_UNSPECIFIED": 0,
-		"BOX_TICKET_PURPOSE_SHELL":       1,
 		"BOX_TICKET_PURPOSE_PORT":        2,
 	}
 )
@@ -184,6 +180,58 @@ func (x BoxTicketPurpose) Number() protoreflect.EnumNumber {
 // Deprecated: Use BoxTicketPurpose.Descriptor instead.
 func (BoxTicketPurpose) EnumDescriptor() ([]byte, []int) {
 	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{2}
+}
+
+// ExecSignal is a signal for a running command.
+type ExecSignal int32
+
+const (
+	ExecSignal_EXEC_SIGNAL_UNSPECIFIED ExecSignal = 0
+	// SIGTERM, to the command and the processes it started.
+	ExecSignal_EXEC_SIGNAL_TERM ExecSignal = 1
+	// SIGKILL.
+	ExecSignal_EXEC_SIGNAL_KILL ExecSignal = 2
+)
+
+// Enum value maps for ExecSignal.
+var (
+	ExecSignal_name = map[int32]string{
+		0: "EXEC_SIGNAL_UNSPECIFIED",
+		1: "EXEC_SIGNAL_TERM",
+		2: "EXEC_SIGNAL_KILL",
+	}
+	ExecSignal_value = map[string]int32{
+		"EXEC_SIGNAL_UNSPECIFIED": 0,
+		"EXEC_SIGNAL_TERM":        1,
+		"EXEC_SIGNAL_KILL":        2,
+	}
+)
+
+func (x ExecSignal) Enum() *ExecSignal {
+	p := new(ExecSignal)
+	*p = x
+	return p
+}
+
+func (x ExecSignal) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ExecSignal) Descriptor() protoreflect.EnumDescriptor {
+	return file_agentbox_v1_box_proto_enumTypes[3].Descriptor()
+}
+
+func (ExecSignal) Type() protoreflect.EnumType {
+	return &file_agentbox_v1_box_proto_enumTypes[3]
+}
+
+func (x ExecSignal) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ExecSignal.Descriptor instead.
+func (ExecSignal) EnumDescriptor() ([]byte, []int) {
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{3}
 }
 
 // Box is one isolated session of an environment.
@@ -301,7 +349,9 @@ type BoxCapabilities struct {
 	Files          bool                   `protobuf:"varint,3,opt,name=files,proto3" json:"files,omitempty"`
 	Shell          bool                   `protobuf:"varint,4,opt,name=shell,proto3" json:"shell,omitempty"`
 	// Ports inside the box that can be reached through the sandbox domain.
-	Ports         []int32 `protobuf:"varint,5,rep,packed,name=ports,proto3" json:"ports,omitempty"`
+	Ports []int32 `protobuf:"varint,5,rep,packed,name=ports,proto3" json:"ports,omitempty"`
+	// A running command can be fed standard input (ExecuteCommandStream).
+	Stdin         bool `protobuf:"varint,6,opt,name=stdin,proto3" json:"stdin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -369,6 +419,13 @@ func (x *BoxCapabilities) GetPorts() []int32 {
 		return x.Ports
 	}
 	return nil
+}
+
+func (x *BoxCapabilities) GetStdin() bool {
+	if x != nil {
+		return x.Stdin
+	}
+	return false
 }
 
 type CreateBoxRequest struct {
@@ -1639,7 +1696,7 @@ type CreateBoxTicketRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	BoxId   string                 `protobuf:"bytes,1,opt,name=box_id,json=boxId,proto3" json:"box_id,omitempty"`
 	Purpose BoxTicketPurpose       `protobuf:"varint,2,opt,name=purpose,proto3,enum=agentbox.v1.BoxTicketPurpose" json:"purpose,omitempty"`
-	// Required for BOX_TICKET_PURPOSE_PORT.
+	// Required: a port the environment declares.
 	Port          int32 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1750,6 +1807,500 @@ func (x *CreateBoxTicketResponse) GetExpireTime() *timestamppb.Timestamp {
 	return nil
 }
 
+// ExecuteCommandStreamRequest is one message of the request side of ExecuteCommandStream.
+type ExecuteCommandStreamRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Input:
+	//
+	//	*ExecuteCommandStreamRequest_Start
+	//	*ExecuteCommandStreamRequest_Stdin
+	//	*ExecuteCommandStreamRequest_CloseStdin
+	//	*ExecuteCommandStreamRequest_Signal
+	Input         isExecuteCommandStreamRequest_Input `protobuf_oneof:"input"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExecuteCommandStreamRequest) Reset() {
+	*x = ExecuteCommandStreamRequest{}
+	mi := &file_agentbox_v1_box_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExecuteCommandStreamRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExecuteCommandStreamRequest) ProtoMessage() {}
+
+func (x *ExecuteCommandStreamRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agentbox_v1_box_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExecuteCommandStreamRequest.ProtoReflect.Descriptor instead.
+func (*ExecuteCommandStreamRequest) Descriptor() ([]byte, []int) {
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *ExecuteCommandStreamRequest) GetInput() isExecuteCommandStreamRequest_Input {
+	if x != nil {
+		return x.Input
+	}
+	return nil
+}
+
+func (x *ExecuteCommandStreamRequest) GetStart() *ExecuteCommandRequest {
+	if x != nil {
+		if x, ok := x.Input.(*ExecuteCommandStreamRequest_Start); ok {
+			return x.Start
+		}
+	}
+	return nil
+}
+
+func (x *ExecuteCommandStreamRequest) GetStdin() []byte {
+	if x != nil {
+		if x, ok := x.Input.(*ExecuteCommandStreamRequest_Stdin); ok {
+			return x.Stdin
+		}
+	}
+	return nil
+}
+
+func (x *ExecuteCommandStreamRequest) GetCloseStdin() bool {
+	if x != nil {
+		if x, ok := x.Input.(*ExecuteCommandStreamRequest_CloseStdin); ok {
+			return x.CloseStdin
+		}
+	}
+	return false
+}
+
+func (x *ExecuteCommandStreamRequest) GetSignal() ExecSignal {
+	if x != nil {
+		if x, ok := x.Input.(*ExecuteCommandStreamRequest_Signal); ok {
+			return x.Signal
+		}
+	}
+	return ExecSignal_EXEC_SIGNAL_UNSPECIFIED
+}
+
+type isExecuteCommandStreamRequest_Input interface {
+	isExecuteCommandStreamRequest_Input()
+}
+
+type ExecuteCommandStreamRequest_Start struct {
+	// The first message, and only the first: the command to run.
+	Start *ExecuteCommandRequest `protobuf:"bytes,1,opt,name=start,proto3,oneof"`
+}
+
+type ExecuteCommandStreamRequest_Stdin struct {
+	// Bytes for the command's standard input.
+	Stdin []byte `protobuf:"bytes,2,opt,name=stdin,proto3,oneof"`
+}
+
+type ExecuteCommandStreamRequest_CloseStdin struct {
+	// End of standard input. Ending the request side of the stream does the same.
+	CloseStdin bool `protobuf:"varint,3,opt,name=close_stdin,json=closeStdin,proto3,oneof"`
+}
+
+type ExecuteCommandStreamRequest_Signal struct {
+	Signal ExecSignal `protobuf:"varint,4,opt,name=signal,proto3,enum=agentbox.v1.ExecSignal,oneof"`
+}
+
+func (*ExecuteCommandStreamRequest_Start) isExecuteCommandStreamRequest_Input() {}
+
+func (*ExecuteCommandStreamRequest_Stdin) isExecuteCommandStreamRequest_Input() {}
+
+func (*ExecuteCommandStreamRequest_CloseStdin) isExecuteCommandStreamRequest_Input() {}
+
+func (*ExecuteCommandStreamRequest_Signal) isExecuteCommandStreamRequest_Input() {}
+
+type ExecuteCommandStreamResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Event         *ExecEvent             `protobuf:"bytes,1,opt,name=event,proto3" json:"event,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExecuteCommandStreamResponse) Reset() {
+	*x = ExecuteCommandStreamResponse{}
+	mi := &file_agentbox_v1_box_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExecuteCommandStreamResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExecuteCommandStreamResponse) ProtoMessage() {}
+
+func (x *ExecuteCommandStreamResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agentbox_v1_box_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExecuteCommandStreamResponse.ProtoReflect.Descriptor instead.
+func (*ExecuteCommandStreamResponse) Descriptor() ([]byte, []int) {
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *ExecuteCommandStreamResponse) GetEvent() *ExecEvent {
+	if x != nil {
+		return x.Event
+	}
+	return nil
+}
+
+// TerminalSize is the size of a terminal in character cells. Zero means the box's default.
+type TerminalSize struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cols          uint32                 `protobuf:"varint,1,opt,name=cols,proto3" json:"cols,omitempty"`
+	Rows          uint32                 `protobuf:"varint,2,opt,name=rows,proto3" json:"rows,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TerminalSize) Reset() {
+	*x = TerminalSize{}
+	mi := &file_agentbox_v1_box_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TerminalSize) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TerminalSize) ProtoMessage() {}
+
+func (x *TerminalSize) ProtoReflect() protoreflect.Message {
+	mi := &file_agentbox_v1_box_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TerminalSize.ProtoReflect.Descriptor instead.
+func (*TerminalSize) Descriptor() ([]byte, []int) {
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *TerminalSize) GetCols() uint32 {
+	if x != nil {
+		return x.Cols
+	}
+	return 0
+}
+
+func (x *TerminalSize) GetRows() uint32 {
+	if x != nil {
+		return x.Rows
+	}
+	return 0
+}
+
+// ShellStart is the first message of Shell.
+type ShellStart struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	BoxId string                 `protobuf:"bytes,1,opt,name=box_id,json=boxId,proto3" json:"box_id,omitempty"`
+	// Optional.
+	Size          *TerminalSize `protobuf:"bytes,2,opt,name=size,proto3" json:"size,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShellStart) Reset() {
+	*x = ShellStart{}
+	mi := &file_agentbox_v1_box_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShellStart) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShellStart) ProtoMessage() {}
+
+func (x *ShellStart) ProtoReflect() protoreflect.Message {
+	mi := &file_agentbox_v1_box_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShellStart.ProtoReflect.Descriptor instead.
+func (*ShellStart) Descriptor() ([]byte, []int) {
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ShellStart) GetBoxId() string {
+	if x != nil {
+		return x.BoxId
+	}
+	return ""
+}
+
+func (x *ShellStart) GetSize() *TerminalSize {
+	if x != nil {
+		return x.Size
+	}
+	return nil
+}
+
+// ShellRequest is one message of the request side of Shell.
+type ShellRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Input:
+	//
+	//	*ShellRequest_Start
+	//	*ShellRequest_Data
+	//	*ShellRequest_Resize
+	Input         isShellRequest_Input `protobuf_oneof:"input"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShellRequest) Reset() {
+	*x = ShellRequest{}
+	mi := &file_agentbox_v1_box_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShellRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShellRequest) ProtoMessage() {}
+
+func (x *ShellRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agentbox_v1_box_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShellRequest.ProtoReflect.Descriptor instead.
+func (*ShellRequest) Descriptor() ([]byte, []int) {
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *ShellRequest) GetInput() isShellRequest_Input {
+	if x != nil {
+		return x.Input
+	}
+	return nil
+}
+
+func (x *ShellRequest) GetStart() *ShellStart {
+	if x != nil {
+		if x, ok := x.Input.(*ShellRequest_Start); ok {
+			return x.Start
+		}
+	}
+	return nil
+}
+
+func (x *ShellRequest) GetData() []byte {
+	if x != nil {
+		if x, ok := x.Input.(*ShellRequest_Data); ok {
+			return x.Data
+		}
+	}
+	return nil
+}
+
+func (x *ShellRequest) GetResize() *TerminalSize {
+	if x != nil {
+		if x, ok := x.Input.(*ShellRequest_Resize); ok {
+			return x.Resize
+		}
+	}
+	return nil
+}
+
+type isShellRequest_Input interface {
+	isShellRequest_Input()
+}
+
+type ShellRequest_Start struct {
+	// The first message, and only the first.
+	Start *ShellStart `protobuf:"bytes,1,opt,name=start,proto3,oneof"`
+}
+
+type ShellRequest_Data struct {
+	// Terminal input.
+	Data []byte `protobuf:"bytes,2,opt,name=data,proto3,oneof"`
+}
+
+type ShellRequest_Resize struct {
+	Resize *TerminalSize `protobuf:"bytes,3,opt,name=resize,proto3,oneof"`
+}
+
+func (*ShellRequest_Start) isShellRequest_Input() {}
+
+func (*ShellRequest_Data) isShellRequest_Input() {}
+
+func (*ShellRequest_Resize) isShellRequest_Input() {}
+
+// ShellResponse is one message of the response side of Shell.
+type ShellResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Output:
+	//
+	//	*ShellResponse_Data
+	//	*ShellResponse_Exit
+	Output        isShellResponse_Output `protobuf_oneof:"output"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShellResponse) Reset() {
+	*x = ShellResponse{}
+	mi := &file_agentbox_v1_box_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShellResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShellResponse) ProtoMessage() {}
+
+func (x *ShellResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agentbox_v1_box_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShellResponse.ProtoReflect.Descriptor instead.
+func (*ShellResponse) Descriptor() ([]byte, []int) {
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *ShellResponse) GetOutput() isShellResponse_Output {
+	if x != nil {
+		return x.Output
+	}
+	return nil
+}
+
+func (x *ShellResponse) GetData() []byte {
+	if x != nil {
+		if x, ok := x.Output.(*ShellResponse_Data); ok {
+			return x.Data
+		}
+	}
+	return nil
+}
+
+func (x *ShellResponse) GetExit() *ShellExit {
+	if x != nil {
+		if x, ok := x.Output.(*ShellResponse_Exit); ok {
+			return x.Exit
+		}
+	}
+	return nil
+}
+
+type isShellResponse_Output interface {
+	isShellResponse_Output()
+}
+
+type ShellResponse_Data struct {
+	// Terminal output.
+	Data []byte `protobuf:"bytes,1,opt,name=data,proto3,oneof"`
+}
+
+type ShellResponse_Exit struct {
+	// The shell exited. Always the last message.
+	Exit *ShellExit `protobuf:"bytes,2,opt,name=exit,proto3,oneof"`
+}
+
+func (*ShellResponse_Data) isShellResponse_Output() {}
+
+func (*ShellResponse_Exit) isShellResponse_Output() {}
+
+// ShellExit says that the shell of the box exited by itself. A shell that ended for any other
+// reason ends the call with an error instead. The exit code is not reported: the box daemon
+// does not pass it on.
+type ShellExit struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShellExit) Reset() {
+	*x = ShellExit{}
+	mi := &file_agentbox_v1_box_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShellExit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShellExit) ProtoMessage() {}
+
+func (x *ShellExit) ProtoReflect() protoreflect.Message {
+	mi := &file_agentbox_v1_box_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShellExit.ProtoReflect.Descriptor instead.
+func (*ShellExit) Descriptor() ([]byte, []int) {
+	return file_agentbox_v1_box_proto_rawDescGZIP(), []int{34}
+}
+
 var File_agentbox_v1_box_proto protoreflect.FileDescriptor
 
 const file_agentbox_v1_box_proto_rawDesc = "" +
@@ -1765,13 +2316,14 @@ const file_agentbox_v1_box_proto_rawDesc = "" +
 	"\vexpire_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"expireTime\x12<\n" +
 	"\fidle_timeout\x18\a \x01(\v2\x19.google.protobuf.DurationR\vidleTimeout\x12@\n" +
-	"\fcapabilities\x18\b \x01(\v2\x1c.agentbox.v1.BoxCapabilitiesR\fcapabilities\"\x9f\x01\n" +
+	"\fcapabilities\x18\b \x01(\v2\x1c.agentbox.v1.BoxCapabilitiesR\fcapabilities\"\xb5\x01\n" +
 	"\x0fBoxCapabilities\x12!\n" +
 	"\fexecute_code\x18\x01 \x01(\bR\vexecuteCode\x12'\n" +
 	"\x0fexecute_command\x18\x02 \x01(\bR\x0eexecuteCommand\x12\x14\n" +
 	"\x05files\x18\x03 \x01(\bR\x05files\x12\x14\n" +
 	"\x05shell\x18\x04 \x01(\bR\x05shell\x12\x14\n" +
-	"\x05ports\x18\x05 \x03(\x05R\x05ports\"\xd1\x01\n" +
+	"\x05ports\x18\x05 \x03(\x05R\x05ports\x12\x14\n" +
+	"\x05stdin\x18\x06 \x01(\bR\x05stdin\"\xd1\x01\n" +
 	"\x10CreateBoxRequest\x12A\n" +
 	"\venvironment\x18\x01 \x01(\tB\x1f\xbaH\x1cr\x1a\x10\x01\x18?2\x14^[a-z0-9][a-z0-9-]*$R\venvironment\x12<\n" +
 	"\x04name\x18\x02 \x01(\tB(\xbaH%r#\x18?2\x1f^(|[A-Za-z0-9][A-Za-z0-9._-]*)$R\x04name\x12<\n" +
@@ -1851,7 +2403,34 @@ const file_agentbox_v1_box_proto_rawDesc = "" +
 	"\x17CreateBoxTicketResponse\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12;\n" +
 	"\vexpire_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"expireTime*\x81\x01\n" +
+	"expireTime\"\xf7\x01\n" +
+	"\x1bExecuteCommandStreamRequest\x12:\n" +
+	"\x05start\x18\x01 \x01(\v2\".agentbox.v1.ExecuteCommandRequestH\x00R\x05start\x12!\n" +
+	"\x05stdin\x18\x02 \x01(\fB\t\xbaH\x06z\x04\x18\x80\x80@H\x00R\x05stdin\x12*\n" +
+	"\vclose_stdin\x18\x03 \x01(\bB\a\xbaH\x04j\x02\b\x01H\x00R\n" +
+	"closeStdin\x12=\n" +
+	"\x06signal\x18\x04 \x01(\x0e2\x17.agentbox.v1.ExecSignalB\n" +
+	"\xbaH\a\x82\x01\x04\x10\x01 \x00H\x00R\x06signalB\x0e\n" +
+	"\x05input\x12\x05\xbaH\x02\b\x01\"L\n" +
+	"\x1cExecuteCommandStreamResponse\x12,\n" +
+	"\x05event\x18\x01 \x01(\v2\x16.agentbox.v1.ExecEventR\x05event\"J\n" +
+	"\fTerminalSize\x12\x1c\n" +
+	"\x04cols\x18\x01 \x01(\rB\b\xbaH\x05*\x03\x18\xe8\aR\x04cols\x12\x1c\n" +
+	"\x04rows\x18\x02 \x01(\rB\b\xbaH\x05*\x03\x18\xe8\aR\x04rows\"]\n" +
+	"\n" +
+	"ShellStart\x12 \n" +
+	"\x06box_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\x05boxId\x12-\n" +
+	"\x04size\x18\x02 \x01(\v2\x19.agentbox.v1.TerminalSizeR\x04size\"\xa5\x01\n" +
+	"\fShellRequest\x12/\n" +
+	"\x05start\x18\x01 \x01(\v2\x17.agentbox.v1.ShellStartH\x00R\x05start\x12\x1f\n" +
+	"\x04data\x18\x02 \x01(\fB\t\xbaH\x06z\x04\x18\x80\x80@H\x00R\x04data\x123\n" +
+	"\x06resize\x18\x03 \x01(\v2\x19.agentbox.v1.TerminalSizeH\x00R\x06resizeB\x0e\n" +
+	"\x05input\x12\x05\xbaH\x02\b\x01\"]\n" +
+	"\rShellResponse\x12\x14\n" +
+	"\x04data\x18\x01 \x01(\fH\x00R\x04data\x12,\n" +
+	"\x04exit\x18\x02 \x01(\v2\x16.agentbox.v1.ShellExitH\x00R\x04exitB\b\n" +
+	"\x06output\"\v\n" +
+	"\tShellExit*\x81\x01\n" +
 	"\bBoxState\x12\x19\n" +
 	"\x15BOX_STATE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12BOX_STATE_CREATING\x10\x01\x12\x13\n" +
@@ -1862,12 +2441,15 @@ const file_agentbox_v1_box_proto_rawDesc = "" +
 	"\x14LANGUAGE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fLANGUAGE_PYTHON\x10\x01\x12\x17\n" +
 	"\x13LANGUAGE_JAVASCRIPT\x10\x02\x12\x17\n" +
-	"\x13LANGUAGE_TYPESCRIPT\x10\x03*q\n" +
+	"\x13LANGUAGE_TYPESCRIPT\x10\x03*s\n" +
 	"\x10BoxTicketPurpose\x12\"\n" +
-	"\x1eBOX_TICKET_PURPOSE_UNSPECIFIED\x10\x00\x12\x1c\n" +
-	"\x18BOX_TICKET_PURPOSE_SHELL\x10\x01\x12\x1b\n" +
-	"\x17BOX_TICKET_PURPOSE_PORT\x10\x022\x82\n" +
+	"\x1eBOX_TICKET_PURPOSE_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17BOX_TICKET_PURPOSE_PORT\x10\x02\"\x04\b\x01\x10\x01*\x18BOX_TICKET_PURPOSE_SHELL*U\n" +
 	"\n" +
+	"ExecSignal\x12\x1b\n" +
+	"\x17EXEC_SIGNAL_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10EXEC_SIGNAL_TERM\x10\x01\x12\x14\n" +
+	"\x10EXEC_SIGNAL_KILL\x10\x022\xb7\v\n" +
 	"\n" +
 	"BoxService\x12`\n" +
 	"\tCreateBox\x12\x1d.agentbox.v1.CreateBoxRequest\x1a\x1e.agentbox.v1.CreateBoxResponse\"\x14\x82\xd3\xe4\x93\x02\x0e:\x01*\"\t/v1/boxes\x12]\n" +
@@ -1881,7 +2463,9 @@ const file_agentbox_v1_box_proto_rawDesc = "" +
 	"\tReadFiles\x12\x1d.agentbox.v1.ReadFilesRequest\x1a\x1e.agentbox.v1.ReadFilesResponse\"(\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/v1/boxes/{box_id}/files:read\x12l\n" +
 	"\tListFiles\x12\x1d.agentbox.v1.ListFilesRequest\x1a\x1e.agentbox.v1.ListFilesResponse\" \x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/boxes/{box_id}/files\x12|\n" +
 	"\vRemoveFiles\x12\x1f.agentbox.v1.RemoveFilesRequest\x1a .agentbox.v1.RemoveFilesResponse\"*\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/v1/boxes/{box_id}/files:remove\x12\x82\x01\n" +
-	"\x0fCreateBoxTicket\x12#.agentbox.v1.CreateBoxTicketRequest\x1a$.agentbox.v1.CreateBoxTicketResponse\"$\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/v1/boxes/{box_id}:ticketB\xaa\x01\n" +
+	"\x0fCreateBoxTicket\x12#.agentbox.v1.CreateBoxTicketRequest\x1a$.agentbox.v1.CreateBoxTicketResponse\"$\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/v1/boxes/{box_id}:ticket\x12o\n" +
+	"\x14ExecuteCommandStream\x12(.agentbox.v1.ExecuteCommandStreamRequest\x1a).agentbox.v1.ExecuteCommandStreamResponse(\x010\x01\x12B\n" +
+	"\x05Shell\x12\x19.agentbox.v1.ShellRequest\x1a\x1a.agentbox.v1.ShellResponse(\x010\x01B\xaa\x01\n" +
 	"\x0fcom.agentbox.v1B\bBoxProtoP\x01Z@github.com/aws300/agentbox/backend/pkg/pb/agentbox/v1;agentboxv1\xa2\x02\x03AXX\xaa\x02\vAgentbox.V1\xca\x02\vAgentbox\\V1\xe2\x02\x17Agentbox\\V1\\GPBMetadata\xea\x02\fAgentbox::V1b\x06proto3"
 
 var (
@@ -1896,92 +2480,111 @@ func file_agentbox_v1_box_proto_rawDescGZIP() []byte {
 	return file_agentbox_v1_box_proto_rawDescData
 }
 
-var file_agentbox_v1_box_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_agentbox_v1_box_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_agentbox_v1_box_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_agentbox_v1_box_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_agentbox_v1_box_proto_goTypes = []any{
-	(BoxState)(0),                   // 0: agentbox.v1.BoxState
-	(Language)(0),                   // 1: agentbox.v1.Language
-	(BoxTicketPurpose)(0),           // 2: agentbox.v1.BoxTicketPurpose
-	(*Box)(nil),                     // 3: agentbox.v1.Box
-	(*BoxCapabilities)(nil),         // 4: agentbox.v1.BoxCapabilities
-	(*CreateBoxRequest)(nil),        // 5: agentbox.v1.CreateBoxRequest
-	(*CreateBoxResponse)(nil),       // 6: agentbox.v1.CreateBoxResponse
-	(*GetBoxRequest)(nil),           // 7: agentbox.v1.GetBoxRequest
-	(*GetBoxResponse)(nil),          // 8: agentbox.v1.GetBoxResponse
-	(*ListBoxesRequest)(nil),        // 9: agentbox.v1.ListBoxesRequest
-	(*ListBoxesResponse)(nil),       // 10: agentbox.v1.ListBoxesResponse
-	(*StopBoxRequest)(nil),          // 11: agentbox.v1.StopBoxRequest
-	(*StopBoxResponse)(nil),         // 12: agentbox.v1.StopBoxResponse
-	(*ExecEvent)(nil),               // 13: agentbox.v1.ExecEvent
-	(*ExecExit)(nil),                // 14: agentbox.v1.ExecExit
-	(*ExecuteCodeRequest)(nil),      // 15: agentbox.v1.ExecuteCodeRequest
-	(*ExecuteCodeResponse)(nil),     // 16: agentbox.v1.ExecuteCodeResponse
-	(*ExecuteCommandRequest)(nil),   // 17: agentbox.v1.ExecuteCommandRequest
-	(*ExecuteCommandResponse)(nil),  // 18: agentbox.v1.ExecuteCommandResponse
-	(*File)(nil),                    // 19: agentbox.v1.File
-	(*FileInfo)(nil),                // 20: agentbox.v1.FileInfo
-	(*WriteFilesRequest)(nil),       // 21: agentbox.v1.WriteFilesRequest
-	(*WriteFilesResponse)(nil),      // 22: agentbox.v1.WriteFilesResponse
-	(*ReadFilesRequest)(nil),        // 23: agentbox.v1.ReadFilesRequest
-	(*ReadFilesResponse)(nil),       // 24: agentbox.v1.ReadFilesResponse
-	(*ListFilesRequest)(nil),        // 25: agentbox.v1.ListFilesRequest
-	(*ListFilesResponse)(nil),       // 26: agentbox.v1.ListFilesResponse
-	(*RemoveFilesRequest)(nil),      // 27: agentbox.v1.RemoveFilesRequest
-	(*RemoveFilesResponse)(nil),     // 28: agentbox.v1.RemoveFilesResponse
-	(*CreateBoxTicketRequest)(nil),  // 29: agentbox.v1.CreateBoxTicketRequest
-	(*CreateBoxTicketResponse)(nil), // 30: agentbox.v1.CreateBoxTicketResponse
-	(*timestamppb.Timestamp)(nil),   // 31: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),     // 32: google.protobuf.Duration
+	(BoxState)(0),                        // 0: agentbox.v1.BoxState
+	(Language)(0),                        // 1: agentbox.v1.Language
+	(BoxTicketPurpose)(0),                // 2: agentbox.v1.BoxTicketPurpose
+	(ExecSignal)(0),                      // 3: agentbox.v1.ExecSignal
+	(*Box)(nil),                          // 4: agentbox.v1.Box
+	(*BoxCapabilities)(nil),              // 5: agentbox.v1.BoxCapabilities
+	(*CreateBoxRequest)(nil),             // 6: agentbox.v1.CreateBoxRequest
+	(*CreateBoxResponse)(nil),            // 7: agentbox.v1.CreateBoxResponse
+	(*GetBoxRequest)(nil),                // 8: agentbox.v1.GetBoxRequest
+	(*GetBoxResponse)(nil),               // 9: agentbox.v1.GetBoxResponse
+	(*ListBoxesRequest)(nil),             // 10: agentbox.v1.ListBoxesRequest
+	(*ListBoxesResponse)(nil),            // 11: agentbox.v1.ListBoxesResponse
+	(*StopBoxRequest)(nil),               // 12: agentbox.v1.StopBoxRequest
+	(*StopBoxResponse)(nil),              // 13: agentbox.v1.StopBoxResponse
+	(*ExecEvent)(nil),                    // 14: agentbox.v1.ExecEvent
+	(*ExecExit)(nil),                     // 15: agentbox.v1.ExecExit
+	(*ExecuteCodeRequest)(nil),           // 16: agentbox.v1.ExecuteCodeRequest
+	(*ExecuteCodeResponse)(nil),          // 17: agentbox.v1.ExecuteCodeResponse
+	(*ExecuteCommandRequest)(nil),        // 18: agentbox.v1.ExecuteCommandRequest
+	(*ExecuteCommandResponse)(nil),       // 19: agentbox.v1.ExecuteCommandResponse
+	(*File)(nil),                         // 20: agentbox.v1.File
+	(*FileInfo)(nil),                     // 21: agentbox.v1.FileInfo
+	(*WriteFilesRequest)(nil),            // 22: agentbox.v1.WriteFilesRequest
+	(*WriteFilesResponse)(nil),           // 23: agentbox.v1.WriteFilesResponse
+	(*ReadFilesRequest)(nil),             // 24: agentbox.v1.ReadFilesRequest
+	(*ReadFilesResponse)(nil),            // 25: agentbox.v1.ReadFilesResponse
+	(*ListFilesRequest)(nil),             // 26: agentbox.v1.ListFilesRequest
+	(*ListFilesResponse)(nil),            // 27: agentbox.v1.ListFilesResponse
+	(*RemoveFilesRequest)(nil),           // 28: agentbox.v1.RemoveFilesRequest
+	(*RemoveFilesResponse)(nil),          // 29: agentbox.v1.RemoveFilesResponse
+	(*CreateBoxTicketRequest)(nil),       // 30: agentbox.v1.CreateBoxTicketRequest
+	(*CreateBoxTicketResponse)(nil),      // 31: agentbox.v1.CreateBoxTicketResponse
+	(*ExecuteCommandStreamRequest)(nil),  // 32: agentbox.v1.ExecuteCommandStreamRequest
+	(*ExecuteCommandStreamResponse)(nil), // 33: agentbox.v1.ExecuteCommandStreamResponse
+	(*TerminalSize)(nil),                 // 34: agentbox.v1.TerminalSize
+	(*ShellStart)(nil),                   // 35: agentbox.v1.ShellStart
+	(*ShellRequest)(nil),                 // 36: agentbox.v1.ShellRequest
+	(*ShellResponse)(nil),                // 37: agentbox.v1.ShellResponse
+	(*ShellExit)(nil),                    // 38: agentbox.v1.ShellExit
+	(*timestamppb.Timestamp)(nil),        // 39: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),          // 40: google.protobuf.Duration
 }
 var file_agentbox_v1_box_proto_depIdxs = []int32{
 	0,  // 0: agentbox.v1.Box.state:type_name -> agentbox.v1.BoxState
-	31, // 1: agentbox.v1.Box.create_time:type_name -> google.protobuf.Timestamp
-	31, // 2: agentbox.v1.Box.expire_time:type_name -> google.protobuf.Timestamp
-	32, // 3: agentbox.v1.Box.idle_timeout:type_name -> google.protobuf.Duration
-	4,  // 4: agentbox.v1.Box.capabilities:type_name -> agentbox.v1.BoxCapabilities
-	32, // 5: agentbox.v1.CreateBoxRequest.idle_timeout:type_name -> google.protobuf.Duration
-	3,  // 6: agentbox.v1.CreateBoxResponse.box:type_name -> agentbox.v1.Box
-	3,  // 7: agentbox.v1.GetBoxResponse.box:type_name -> agentbox.v1.Box
-	3,  // 8: agentbox.v1.ListBoxesResponse.boxes:type_name -> agentbox.v1.Box
-	3,  // 9: agentbox.v1.StopBoxResponse.box:type_name -> agentbox.v1.Box
-	14, // 10: agentbox.v1.ExecEvent.exit:type_name -> agentbox.v1.ExecExit
-	32, // 11: agentbox.v1.ExecExit.duration:type_name -> google.protobuf.Duration
+	39, // 1: agentbox.v1.Box.create_time:type_name -> google.protobuf.Timestamp
+	39, // 2: agentbox.v1.Box.expire_time:type_name -> google.protobuf.Timestamp
+	40, // 3: agentbox.v1.Box.idle_timeout:type_name -> google.protobuf.Duration
+	5,  // 4: agentbox.v1.Box.capabilities:type_name -> agentbox.v1.BoxCapabilities
+	40, // 5: agentbox.v1.CreateBoxRequest.idle_timeout:type_name -> google.protobuf.Duration
+	4,  // 6: agentbox.v1.CreateBoxResponse.box:type_name -> agentbox.v1.Box
+	4,  // 7: agentbox.v1.GetBoxResponse.box:type_name -> agentbox.v1.Box
+	4,  // 8: agentbox.v1.ListBoxesResponse.boxes:type_name -> agentbox.v1.Box
+	4,  // 9: agentbox.v1.StopBoxResponse.box:type_name -> agentbox.v1.Box
+	15, // 10: agentbox.v1.ExecEvent.exit:type_name -> agentbox.v1.ExecExit
+	40, // 11: agentbox.v1.ExecExit.duration:type_name -> google.protobuf.Duration
 	1,  // 12: agentbox.v1.ExecuteCodeRequest.language:type_name -> agentbox.v1.Language
-	13, // 13: agentbox.v1.ExecuteCodeResponse.event:type_name -> agentbox.v1.ExecEvent
-	32, // 14: agentbox.v1.ExecuteCommandRequest.timeout:type_name -> google.protobuf.Duration
-	13, // 15: agentbox.v1.ExecuteCommandResponse.event:type_name -> agentbox.v1.ExecEvent
-	19, // 16: agentbox.v1.WriteFilesRequest.files:type_name -> agentbox.v1.File
-	19, // 17: agentbox.v1.ReadFilesResponse.files:type_name -> agentbox.v1.File
-	20, // 18: agentbox.v1.ListFilesResponse.files:type_name -> agentbox.v1.FileInfo
+	14, // 13: agentbox.v1.ExecuteCodeResponse.event:type_name -> agentbox.v1.ExecEvent
+	40, // 14: agentbox.v1.ExecuteCommandRequest.timeout:type_name -> google.protobuf.Duration
+	14, // 15: agentbox.v1.ExecuteCommandResponse.event:type_name -> agentbox.v1.ExecEvent
+	20, // 16: agentbox.v1.WriteFilesRequest.files:type_name -> agentbox.v1.File
+	20, // 17: agentbox.v1.ReadFilesResponse.files:type_name -> agentbox.v1.File
+	21, // 18: agentbox.v1.ListFilesResponse.files:type_name -> agentbox.v1.FileInfo
 	2,  // 19: agentbox.v1.CreateBoxTicketRequest.purpose:type_name -> agentbox.v1.BoxTicketPurpose
-	31, // 20: agentbox.v1.CreateBoxTicketResponse.expire_time:type_name -> google.protobuf.Timestamp
-	5,  // 21: agentbox.v1.BoxService.CreateBox:input_type -> agentbox.v1.CreateBoxRequest
-	7,  // 22: agentbox.v1.BoxService.GetBox:input_type -> agentbox.v1.GetBoxRequest
-	9,  // 23: agentbox.v1.BoxService.ListBoxes:input_type -> agentbox.v1.ListBoxesRequest
-	11, // 24: agentbox.v1.BoxService.StopBox:input_type -> agentbox.v1.StopBoxRequest
-	15, // 25: agentbox.v1.BoxService.ExecuteCode:input_type -> agentbox.v1.ExecuteCodeRequest
-	17, // 26: agentbox.v1.BoxService.ExecuteCommand:input_type -> agentbox.v1.ExecuteCommandRequest
-	21, // 27: agentbox.v1.BoxService.WriteFiles:input_type -> agentbox.v1.WriteFilesRequest
-	23, // 28: agentbox.v1.BoxService.ReadFiles:input_type -> agentbox.v1.ReadFilesRequest
-	25, // 29: agentbox.v1.BoxService.ListFiles:input_type -> agentbox.v1.ListFilesRequest
-	27, // 30: agentbox.v1.BoxService.RemoveFiles:input_type -> agentbox.v1.RemoveFilesRequest
-	29, // 31: agentbox.v1.BoxService.CreateBoxTicket:input_type -> agentbox.v1.CreateBoxTicketRequest
-	6,  // 32: agentbox.v1.BoxService.CreateBox:output_type -> agentbox.v1.CreateBoxResponse
-	8,  // 33: agentbox.v1.BoxService.GetBox:output_type -> agentbox.v1.GetBoxResponse
-	10, // 34: agentbox.v1.BoxService.ListBoxes:output_type -> agentbox.v1.ListBoxesResponse
-	12, // 35: agentbox.v1.BoxService.StopBox:output_type -> agentbox.v1.StopBoxResponse
-	16, // 36: agentbox.v1.BoxService.ExecuteCode:output_type -> agentbox.v1.ExecuteCodeResponse
-	18, // 37: agentbox.v1.BoxService.ExecuteCommand:output_type -> agentbox.v1.ExecuteCommandResponse
-	22, // 38: agentbox.v1.BoxService.WriteFiles:output_type -> agentbox.v1.WriteFilesResponse
-	24, // 39: agentbox.v1.BoxService.ReadFiles:output_type -> agentbox.v1.ReadFilesResponse
-	26, // 40: agentbox.v1.BoxService.ListFiles:output_type -> agentbox.v1.ListFilesResponse
-	28, // 41: agentbox.v1.BoxService.RemoveFiles:output_type -> agentbox.v1.RemoveFilesResponse
-	30, // 42: agentbox.v1.BoxService.CreateBoxTicket:output_type -> agentbox.v1.CreateBoxTicketResponse
-	32, // [32:43] is the sub-list for method output_type
-	21, // [21:32] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	39, // 20: agentbox.v1.CreateBoxTicketResponse.expire_time:type_name -> google.protobuf.Timestamp
+	18, // 21: agentbox.v1.ExecuteCommandStreamRequest.start:type_name -> agentbox.v1.ExecuteCommandRequest
+	3,  // 22: agentbox.v1.ExecuteCommandStreamRequest.signal:type_name -> agentbox.v1.ExecSignal
+	14, // 23: agentbox.v1.ExecuteCommandStreamResponse.event:type_name -> agentbox.v1.ExecEvent
+	34, // 24: agentbox.v1.ShellStart.size:type_name -> agentbox.v1.TerminalSize
+	35, // 25: agentbox.v1.ShellRequest.start:type_name -> agentbox.v1.ShellStart
+	34, // 26: agentbox.v1.ShellRequest.resize:type_name -> agentbox.v1.TerminalSize
+	38, // 27: agentbox.v1.ShellResponse.exit:type_name -> agentbox.v1.ShellExit
+	6,  // 28: agentbox.v1.BoxService.CreateBox:input_type -> agentbox.v1.CreateBoxRequest
+	8,  // 29: agentbox.v1.BoxService.GetBox:input_type -> agentbox.v1.GetBoxRequest
+	10, // 30: agentbox.v1.BoxService.ListBoxes:input_type -> agentbox.v1.ListBoxesRequest
+	12, // 31: agentbox.v1.BoxService.StopBox:input_type -> agentbox.v1.StopBoxRequest
+	16, // 32: agentbox.v1.BoxService.ExecuteCode:input_type -> agentbox.v1.ExecuteCodeRequest
+	18, // 33: agentbox.v1.BoxService.ExecuteCommand:input_type -> agentbox.v1.ExecuteCommandRequest
+	22, // 34: agentbox.v1.BoxService.WriteFiles:input_type -> agentbox.v1.WriteFilesRequest
+	24, // 35: agentbox.v1.BoxService.ReadFiles:input_type -> agentbox.v1.ReadFilesRequest
+	26, // 36: agentbox.v1.BoxService.ListFiles:input_type -> agentbox.v1.ListFilesRequest
+	28, // 37: agentbox.v1.BoxService.RemoveFiles:input_type -> agentbox.v1.RemoveFilesRequest
+	30, // 38: agentbox.v1.BoxService.CreateBoxTicket:input_type -> agentbox.v1.CreateBoxTicketRequest
+	32, // 39: agentbox.v1.BoxService.ExecuteCommandStream:input_type -> agentbox.v1.ExecuteCommandStreamRequest
+	36, // 40: agentbox.v1.BoxService.Shell:input_type -> agentbox.v1.ShellRequest
+	7,  // 41: agentbox.v1.BoxService.CreateBox:output_type -> agentbox.v1.CreateBoxResponse
+	9,  // 42: agentbox.v1.BoxService.GetBox:output_type -> agentbox.v1.GetBoxResponse
+	11, // 43: agentbox.v1.BoxService.ListBoxes:output_type -> agentbox.v1.ListBoxesResponse
+	13, // 44: agentbox.v1.BoxService.StopBox:output_type -> agentbox.v1.StopBoxResponse
+	17, // 45: agentbox.v1.BoxService.ExecuteCode:output_type -> agentbox.v1.ExecuteCodeResponse
+	19, // 46: agentbox.v1.BoxService.ExecuteCommand:output_type -> agentbox.v1.ExecuteCommandResponse
+	23, // 47: agentbox.v1.BoxService.WriteFiles:output_type -> agentbox.v1.WriteFilesResponse
+	25, // 48: agentbox.v1.BoxService.ReadFiles:output_type -> agentbox.v1.ReadFilesResponse
+	27, // 49: agentbox.v1.BoxService.ListFiles:output_type -> agentbox.v1.ListFilesResponse
+	29, // 50: agentbox.v1.BoxService.RemoveFiles:output_type -> agentbox.v1.RemoveFilesResponse
+	31, // 51: agentbox.v1.BoxService.CreateBoxTicket:output_type -> agentbox.v1.CreateBoxTicketResponse
+	33, // 52: agentbox.v1.BoxService.ExecuteCommandStream:output_type -> agentbox.v1.ExecuteCommandStreamResponse
+	37, // 53: agentbox.v1.BoxService.Shell:output_type -> agentbox.v1.ShellResponse
+	41, // [41:54] is the sub-list for method output_type
+	28, // [28:41] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_agentbox_v1_box_proto_init() }
@@ -1998,13 +2601,28 @@ func file_agentbox_v1_box_proto_init() {
 		(*File_Text)(nil),
 		(*File_Data)(nil),
 	}
+	file_agentbox_v1_box_proto_msgTypes[28].OneofWrappers = []any{
+		(*ExecuteCommandStreamRequest_Start)(nil),
+		(*ExecuteCommandStreamRequest_Stdin)(nil),
+		(*ExecuteCommandStreamRequest_CloseStdin)(nil),
+		(*ExecuteCommandStreamRequest_Signal)(nil),
+	}
+	file_agentbox_v1_box_proto_msgTypes[32].OneofWrappers = []any{
+		(*ShellRequest_Start)(nil),
+		(*ShellRequest_Data)(nil),
+		(*ShellRequest_Resize)(nil),
+	}
+	file_agentbox_v1_box_proto_msgTypes[33].OneofWrappers = []any{
+		(*ShellResponse_Data)(nil),
+		(*ShellResponse_Exit)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agentbox_v1_box_proto_rawDesc), len(file_agentbox_v1_box_proto_rawDesc)),
-			NumEnums:      3,
-			NumMessages:   28,
+			NumEnums:      4,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

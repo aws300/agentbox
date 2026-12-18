@@ -545,6 +545,9 @@ func (d *daemon) unary(ctx context.Context, method string, in, out any) error {
 // are base64.
 type processEvent struct {
 	Event struct {
+		Start *struct {
+			Pid uint32 `json:"pid"`
+		} `json:"start"`
 		Data *struct {
 			Stdout []byte `json:"stdout"`
 			Stderr []byte `json:"stderr"`
@@ -558,11 +561,15 @@ type processEvent struct {
 }
 
 // exec runs a command through process.Process/Start and streams its events.
-// The Connect timeout ends the process in the box.
-func (d *daemon) exec(ctx context.Context, command, workdir string, timeout time.Duration, emit func(box.Event)) error {
+// The Connect timeout ends the process in the box. With input the process
+// has a standard input, fed from the channel (stdin.go).
+func (d *daemon) exec(
+	ctx context.Context, command, workdir string, timeout time.Duration,
+	input <-chan box.CommandInput, emit func(box.Event),
+) error {
 	msg, err := json.Marshal(map[string]any{
 		"process": map[string]any{"cmd": "/bin/bash", "args": []string{"-c", command}, "cwd": workdir},
-		"stdin":   false,
+		"stdin":   input != nil,
 	})
 	if err != nil {
 		return core.Internal(err)
@@ -601,6 +608,10 @@ func (d *daemon) exec(ctx context.Context, command, workdir string, timeout time
 	}
 
 	r := bufio.NewReader(resp.Body)
+
+	// The feeder of the process's standard input ends with this call.
+	var feeder stdinFeeder
+	defer feeder.stop()
 
 	for {
 		var head [5]byte
@@ -649,6 +660,8 @@ func (d *daemon) exec(ctx context.Context, command, workdir string, timeout time
 		}
 
 		switch {
+		case ev.Event.Start != nil:
+			feeder.start(ctx, d, ev.Event.Start.Pid, input)
 		case ev.Event.Data != nil:
 			if len(ev.Event.Data.Stdout) > 0 {
 				emit(box.Event{Stdout: string(ev.Event.Data.Stdout)})

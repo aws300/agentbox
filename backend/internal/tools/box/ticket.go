@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
-	"net/url"
 	"slices"
 	"time"
 
@@ -14,22 +12,19 @@ import (
 	"github.com/aws300/agentbox/backend/internal/core"
 )
 
-// A box ticket lets a client that cannot set an Authorization header (a
-// browser WebSocket, a page served from the sandbox domain) open the
-// interactive shell or a port of one box, once.
+// A box ticket lets a client that cannot set an Authorization header (a page
+// served from the sandbox domain) open a port of one box, once. The
+// interactive shell needs none: it is BoxService.Shell, whose WebSocket form
+// carries the Authorization header in its first message.
 //
 // The ticket is 256 random bits. The store never holds it: the key is
 // "box-ticket:" + hex(SHA-256(ticket)) and the value is the JSON form of
-// TicketBinding. The proxy redeems it with RedeemTicket, compares BoxID (and
-// Port) with the address it was presented on, puts Binding.Principal() in the
-// context with core.WithPrincipal and calls API.Shell or API.Port, which
-// authorize again.
+// TicketBinding. The proxy redeems it with RedeemTicket, compares BoxID and
+// Port with the address it was presented on, puts Binding.Principal() in the
+// context with core.WithPrincipal and calls API.Port, which authorizes again.
 
-// Purposes of a ticket.
-const (
-	TicketShell = "shell"
-	TicketPort  = "port"
-)
+// TicketPort is the purpose of a ticket: the only one.
+const TicketPort = "port"
 
 // maxTicketTTL is the longest a ticket can be redeemed.
 const maxTicketTTL = 60 * time.Second
@@ -40,8 +35,8 @@ const TicketParam = "ticket"
 // TicketBinding is what a ticket stands for. It is the documented JSON value
 // stored for the ticket.
 type TicketBinding struct {
-	// OwnerKey and BoxID name the box; Purpose is TicketShell or TicketPort;
-	// Port is set for TicketPort.
+	// OwnerKey and BoxID name the box; Purpose is TicketPort; Port is the
+	// port.
 	OwnerKey string `json:"owner_key"`
 	BoxID    string `json:"box_id"`
 	Purpose  string `json:"purpose"`
@@ -130,9 +125,8 @@ func badTicket() *core.Error {
 // unknown, used, expired or issued for another purpose is Unauthenticated,
 // without saying which.
 //
-// The caller must still compare BoxID (and Port) with the address the ticket
-// came in on, and must authorize through API.Shell or API.Port as
-// Binding.Principal().
+// The caller must still compare BoxID and Port with the address the ticket
+// came in on, and must authorize through API.Port as Binding.Principal().
 func RedeemTicket(ctx context.Context, store core.Store, ticket, purpose string) (*TicketBinding, error) {
 	if ticket == "" {
 		return nil, badTicket()
@@ -164,23 +158,20 @@ func RedeemTicket(ctx context.Context, store core.Store, ticket, purpose string)
 
 // Tickets issues box tickets for the RPC entrance.
 type Tickets struct {
-	store     core.Store
-	authz     core.Authorizer
-	publicURL string
-	hosts     config.HostPattern
-	now       func() time.Time
+	store core.Store
+	authz core.Authorizer
+	hosts config.HostPattern
+	now   func() time.Time
 }
 
-// NewTickets returns the ticket issuer. Addresses are built from
-// server.public_url and the sandbox host pattern (server.sandbox_domain or
-// server.sandbox_suffix).
+// NewTickets returns the ticket issuer. Addresses are built from the sandbox
+// host pattern (server.sandbox_domain or server.sandbox_suffix).
 func NewTickets(cfg *config.Config, store core.Store, authz core.Authorizer) *Tickets {
 	return &Tickets{
-		store:     store,
-		authz:     authz,
-		publicURL: cfg.Server.PublicURL,
-		hosts:     cfg.Server.SandboxHosts(),
-		now:       time.Now,
+		store: store,
+		authz: authz,
+		hosts: cfg.Server.SandboxHosts(),
+		now:   time.Now,
 	}
 }
 
@@ -225,11 +216,9 @@ func (t *Tickets) Issue(ctx context.Context, api API, boxID, purpose string, por
 		OwnerKey:  p.OwnerKey,
 		BoxID:     b.ID,
 		Purpose:   purpose,
+		Port:      port,
 		ExpiresAt: expires,
 		Caller:    snapshot(p),
-	}
-	if purpose == TicketPort {
-		binding.Port = port
 	}
 
 	raw, err := json.Marshal(binding)
@@ -247,31 +236,16 @@ func (t *Tickets) Issue(ctx context.Context, api API, boxID, purpose string, por
 	return address + "?" + TicketParam + "=" + ticket, expires, nil
 }
 
-// address authorizes the purpose for the box and returns the address a
-// ticket for it is used on, without the ticket.
+// address authorizes the port for the box and returns the address a ticket
+// for it is used on, without the ticket.
 func (t *Tickets) address(ctx context.Context, p *core.Principal, b *Box, purpose string, port int) (string, error) {
-	var action core.Action
-
-	switch purpose {
-	case TicketShell:
-		action = core.ActionBoxShell
-	case TicketPort:
-		action = core.ActionBoxPort
-	default:
-		return "", core.Invalid("purpose must be shell or port")
+	if purpose != TicketPort {
+		return "", core.Invalid("purpose must be port")
 	}
 
-	err := t.authz.Check(ctx, p, action, core.Environment(b.Environment, b.ID))
+	err := t.authz.Check(ctx, p, core.ActionBoxPort, core.Environment(b.Environment, b.ID))
 	if err != nil {
 		return "", err
-	}
-
-	if purpose == TicketShell {
-		if !b.Capabilities.Shell {
-			return "", core.Unsupported("environment %q has no interactive shell", b.Environment)
-		}
-
-		return t.shellURL(b.ID)
 	}
 
 	if !slices.Contains(b.Capabilities.Ports, port) {
@@ -283,19 +257,4 @@ func (t *Tickets) address(ctx context.Context, p *core.Principal, b *Box, purpos
 	}
 
 	return "https://" + t.hosts.Format(port, b.ID) + "/", nil
-}
-
-// shellURL is the WebSocket address of the box's shell on the public host.
-func (t *Tickets) shellURL(boxID string) (string, error) {
-	u, err := url.Parse(t.publicURL)
-	if err != nil || u.Host == "" {
-		return "", core.Internal(fmt.Errorf("server.public_url %q is not a URL", t.publicURL))
-	}
-
-	scheme := "wss"
-	if u.Scheme == "http" {
-		scheme = "ws"
-	}
-
-	return scheme + "://" + u.Host + "/v1/boxes/" + boxID + "/shell", nil
 }

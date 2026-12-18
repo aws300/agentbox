@@ -476,9 +476,9 @@ func TestEndToEnd(t *testing.T) { //nolint:paralleltest // one server, shared pr
 	})
 
 	t.Run("a policy denial is 403", func(t *testing.T) {
-		// box:shell needs box:use, which alice has, but no policy permits it.
+		// box:port needs box:use, which alice has, but no policy permits it.
 		r := call(t, http.MethodPost, base+"/v1/boxes/0123456789abcdef0123456789abcdef:ticket", alice,
-			`{"purpose":"BOX_TICKET_PURPOSE_SHELL"}`)
+			`{"purpose":"BOX_TICKET_PURPOSE_PORT","port":8080}`)
 		if r.status != http.StatusForbidden && r.status != http.StatusNotFound {
 			t.Errorf("status %d: %s", r.status, r.body)
 		}

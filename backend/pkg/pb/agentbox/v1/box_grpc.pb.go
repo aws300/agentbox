@@ -19,17 +19,19 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	BoxService_CreateBox_FullMethodName       = "/agentbox.v1.BoxService/CreateBox"
-	BoxService_GetBox_FullMethodName          = "/agentbox.v1.BoxService/GetBox"
-	BoxService_ListBoxes_FullMethodName       = "/agentbox.v1.BoxService/ListBoxes"
-	BoxService_StopBox_FullMethodName         = "/agentbox.v1.BoxService/StopBox"
-	BoxService_ExecuteCode_FullMethodName     = "/agentbox.v1.BoxService/ExecuteCode"
-	BoxService_ExecuteCommand_FullMethodName  = "/agentbox.v1.BoxService/ExecuteCommand"
-	BoxService_WriteFiles_FullMethodName      = "/agentbox.v1.BoxService/WriteFiles"
-	BoxService_ReadFiles_FullMethodName       = "/agentbox.v1.BoxService/ReadFiles"
-	BoxService_ListFiles_FullMethodName       = "/agentbox.v1.BoxService/ListFiles"
-	BoxService_RemoveFiles_FullMethodName     = "/agentbox.v1.BoxService/RemoveFiles"
-	BoxService_CreateBoxTicket_FullMethodName = "/agentbox.v1.BoxService/CreateBoxTicket"
+	BoxService_CreateBox_FullMethodName            = "/agentbox.v1.BoxService/CreateBox"
+	BoxService_GetBox_FullMethodName               = "/agentbox.v1.BoxService/GetBox"
+	BoxService_ListBoxes_FullMethodName            = "/agentbox.v1.BoxService/ListBoxes"
+	BoxService_StopBox_FullMethodName              = "/agentbox.v1.BoxService/StopBox"
+	BoxService_ExecuteCode_FullMethodName          = "/agentbox.v1.BoxService/ExecuteCode"
+	BoxService_ExecuteCommand_FullMethodName       = "/agentbox.v1.BoxService/ExecuteCommand"
+	BoxService_WriteFiles_FullMethodName           = "/agentbox.v1.BoxService/WriteFiles"
+	BoxService_ReadFiles_FullMethodName            = "/agentbox.v1.BoxService/ReadFiles"
+	BoxService_ListFiles_FullMethodName            = "/agentbox.v1.BoxService/ListFiles"
+	BoxService_RemoveFiles_FullMethodName          = "/agentbox.v1.BoxService/RemoveFiles"
+	BoxService_CreateBoxTicket_FullMethodName      = "/agentbox.v1.BoxService/CreateBoxTicket"
+	BoxService_ExecuteCommandStream_FullMethodName = "/agentbox.v1.BoxService/ExecuteCommandStream"
+	BoxService_Shell_FullMethodName                = "/agentbox.v1.BoxService/Shell"
 )
 
 // BoxServiceClient is the client API for BoxService service.
@@ -69,11 +71,34 @@ type BoxServiceClient interface {
 	ListFiles(ctx context.Context, in *ListFilesRequest, opts ...grpc.CallOption) (*ListFilesResponse, error)
 	// RemoveFiles deletes files in the box.
 	RemoveFiles(ctx context.Context, in *RemoveFilesRequest, opts ...grpc.CallOption) (*RemoveFilesResponse, error)
-	// CreateBoxTicket issues a one-time ticket for a WebSocket client that cannot set an
-	// Authorization header (the interactive shell, a port address). The ticket is bound to
-	// the box, the action and the caller, is consumed by the first connection, and expires
+	// CreateBoxTicket issues a one-time ticket for a page that cannot set an Authorization
+	// header: the address of a port inside the box, on the sandbox domain. The ticket is bound
+	// to the box, the port and the caller, is consumed by the first connection, and expires
 	// after at most 60 seconds. It is never returned by an MCP tool.
 	CreateBoxTicket(ctx context.Context, in *CreateBoxTicketRequest, opts ...grpc.CallOption) (*CreateBoxTicketResponse, error)
+	// ExecuteCommandStream runs a shell command whose standard input the caller feeds while it
+	// runs. The first request message is start; then stdin chunks, at most one close_stdin and
+	// any number of signals. Ending the request side also closes stdin. The responses are those
+	// of ExecuteCommand: the last event is exit. Leaving the call ends the command.
+	//
+	// Only environments whose backend can feed a running command take it (BoxCapabilities.stdin:
+	// Runtime v2 with the box daemon). The others answer FAILED_PRECONDITION with a message
+	// that starts with the word stdin_not_supported; use ExecuteCommand there.
+	//
+	// A bidirectional stream: gRPC, Connect over HTTP/2, or Connect over WebSocket (the only
+	// form a browser can use), where the Authorization header travels in the first WebSocket
+	// message. It has no REST route. A caller that stops reading is cut off with ABORTED and
+	// the word slow_reader; a stream older than one hour ends with DEADLINE_EXCEEDED and the
+	// word max_stream_age.
+	ExecuteCommandStream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ExecuteCommandStreamRequest, ExecuteCommandStreamResponse], error)
+	// Shell opens the interactive shell of the box: a login shell on a terminal. The first
+	// request message is start; then terminal input and resizes. The responses are terminal
+	// output and, when the shell exits, exit as the last message. Leaving the call ends the
+	// shell. Environments without a shell (BoxCapabilities.shell) answer FAILED_PRECONDITION.
+	//
+	// The transports, the slow_reader cut-off and the one-hour max_stream_age are those of
+	// ExecuteCommandStream. It is never offered as an MCP tool.
+	Shell(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ShellRequest, ShellResponse], error)
 }
 
 type boxServiceClient struct {
@@ -212,6 +237,32 @@ func (c *boxServiceClient) CreateBoxTicket(ctx context.Context, in *CreateBoxTic
 	return out, nil
 }
 
+func (c *boxServiceClient) ExecuteCommandStream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ExecuteCommandStreamRequest, ExecuteCommandStreamResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &BoxService_ServiceDesc.Streams[2], BoxService_ExecuteCommandStream_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ExecuteCommandStreamRequest, ExecuteCommandStreamResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BoxService_ExecuteCommandStreamClient = grpc.BidiStreamingClient[ExecuteCommandStreamRequest, ExecuteCommandStreamResponse]
+
+func (c *boxServiceClient) Shell(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ShellRequest, ShellResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &BoxService_ServiceDesc.Streams[3], BoxService_Shell_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ShellRequest, ShellResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BoxService_ShellClient = grpc.BidiStreamingClient[ShellRequest, ShellResponse]
+
 // BoxServiceServer is the server API for BoxService service.
 // All implementations must embed UnimplementedBoxServiceServer
 // for forward compatibility.
@@ -249,11 +300,34 @@ type BoxServiceServer interface {
 	ListFiles(context.Context, *ListFilesRequest) (*ListFilesResponse, error)
 	// RemoveFiles deletes files in the box.
 	RemoveFiles(context.Context, *RemoveFilesRequest) (*RemoveFilesResponse, error)
-	// CreateBoxTicket issues a one-time ticket for a WebSocket client that cannot set an
-	// Authorization header (the interactive shell, a port address). The ticket is bound to
-	// the box, the action and the caller, is consumed by the first connection, and expires
+	// CreateBoxTicket issues a one-time ticket for a page that cannot set an Authorization
+	// header: the address of a port inside the box, on the sandbox domain. The ticket is bound
+	// to the box, the port and the caller, is consumed by the first connection, and expires
 	// after at most 60 seconds. It is never returned by an MCP tool.
 	CreateBoxTicket(context.Context, *CreateBoxTicketRequest) (*CreateBoxTicketResponse, error)
+	// ExecuteCommandStream runs a shell command whose standard input the caller feeds while it
+	// runs. The first request message is start; then stdin chunks, at most one close_stdin and
+	// any number of signals. Ending the request side also closes stdin. The responses are those
+	// of ExecuteCommand: the last event is exit. Leaving the call ends the command.
+	//
+	// Only environments whose backend can feed a running command take it (BoxCapabilities.stdin:
+	// Runtime v2 with the box daemon). The others answer FAILED_PRECONDITION with a message
+	// that starts with the word stdin_not_supported; use ExecuteCommand there.
+	//
+	// A bidirectional stream: gRPC, Connect over HTTP/2, or Connect over WebSocket (the only
+	// form a browser can use), where the Authorization header travels in the first WebSocket
+	// message. It has no REST route. A caller that stops reading is cut off with ABORTED and
+	// the word slow_reader; a stream older than one hour ends with DEADLINE_EXCEEDED and the
+	// word max_stream_age.
+	ExecuteCommandStream(grpc.BidiStreamingServer[ExecuteCommandStreamRequest, ExecuteCommandStreamResponse]) error
+	// Shell opens the interactive shell of the box: a login shell on a terminal. The first
+	// request message is start; then terminal input and resizes. The responses are terminal
+	// output and, when the shell exits, exit as the last message. Leaving the call ends the
+	// shell. Environments without a shell (BoxCapabilities.shell) answer FAILED_PRECONDITION.
+	//
+	// The transports, the slow_reader cut-off and the one-hour max_stream_age are those of
+	// ExecuteCommandStream. It is never offered as an MCP tool.
+	Shell(grpc.BidiStreamingServer[ShellRequest, ShellResponse]) error
 	mustEmbedUnimplementedBoxServiceServer()
 }
 
@@ -296,6 +370,12 @@ func (UnimplementedBoxServiceServer) RemoveFiles(context.Context, *RemoveFilesRe
 }
 func (UnimplementedBoxServiceServer) CreateBoxTicket(context.Context, *CreateBoxTicketRequest) (*CreateBoxTicketResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateBoxTicket not implemented")
+}
+func (UnimplementedBoxServiceServer) ExecuteCommandStream(grpc.BidiStreamingServer[ExecuteCommandStreamRequest, ExecuteCommandStreamResponse]) error {
+	return status.Error(codes.Unimplemented, "method ExecuteCommandStream not implemented")
+}
+func (UnimplementedBoxServiceServer) Shell(grpc.BidiStreamingServer[ShellRequest, ShellResponse]) error {
+	return status.Error(codes.Unimplemented, "method Shell not implemented")
 }
 func (UnimplementedBoxServiceServer) mustEmbedUnimplementedBoxServiceServer() {}
 func (UnimplementedBoxServiceServer) testEmbeddedByValue()                    {}
@@ -502,6 +582,20 @@ func _BoxService_CreateBoxTicket_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
+func _BoxService_ExecuteCommandStream_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(BoxServiceServer).ExecuteCommandStream(&grpc.GenericServerStream[ExecuteCommandStreamRequest, ExecuteCommandStreamResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BoxService_ExecuteCommandStreamServer = grpc.BidiStreamingServer[ExecuteCommandStreamRequest, ExecuteCommandStreamResponse]
+
+func _BoxService_Shell_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(BoxServiceServer).Shell(&grpc.GenericServerStream[ShellRequest, ShellResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BoxService_ShellServer = grpc.BidiStreamingServer[ShellRequest, ShellResponse]
+
 // BoxService_ServiceDesc is the grpc.ServiceDesc for BoxService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -556,6 +650,18 @@ var BoxService_ServiceDesc = grpc.ServiceDesc{
 			StreamName:    "ExecuteCommand",
 			Handler:       _BoxService_ExecuteCommand_Handler,
 			ServerStreams: true,
+		},
+		{
+			StreamName:    "ExecuteCommandStream",
+			Handler:       _BoxService_ExecuteCommandStream_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "Shell",
+			Handler:       _BoxService_Shell_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
 		},
 	},
 	Metadata: "agentbox/v1/box.proto",

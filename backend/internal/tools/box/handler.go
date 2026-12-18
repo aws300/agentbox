@@ -2,6 +2,7 @@ package box
 
 import (
 	"context"
+	"time"
 
 	"github.com/ti/common-go/grpcmux"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -23,21 +24,56 @@ type Handler struct {
 
 	api     API
 	tickets *Tickets
+	// limits bound the bidirectional streams (stream.go).
+	limits streamLimits
 }
 
 var _ agentboxv1.BoxServiceServer = (*Handler)(nil)
 
+// HandlerOption configures a Handler.
+type HandlerOption func(*Handler)
+
+// WithStreamStall sets how long one message of a bidirectional stream may
+// wait to be taken by the caller before the stream is ended (slow_reader).
+// Default 30 s.
+func WithStreamStall(d time.Duration) HandlerOption {
+	return func(h *Handler) {
+		if d > 0 {
+			h.limits.stall = d
+		}
+	}
+}
+
+// WithMaxStreamAge sets how long a bidirectional stream lasts at most
+// (max_stream_age). Default one hour, which is also where AgentCore ends a
+// streaming connection to a box.
+func WithMaxStreamAge(d time.Duration) HandlerOption {
+	return func(h *Handler) {
+		if d > 0 {
+			h.limits.maxAge = d
+		}
+	}
+}
+
 // NewHandler returns the BoxService server. tickets may be nil, which turns
 // CreateBoxTicket off.
-func NewHandler(api API, tickets *Tickets) *Handler {
-	return &Handler{api: api, tickets: tickets}
+func NewHandler(api API, tickets *Tickets, opts ...HandlerOption) *Handler {
+	h := &Handler{api: api, tickets: tickets, limits: defaultStreamLimits()}
+
+	for _, opt := range opts {
+		opt(h)
+	}
+
+	return h
 }
 
 // Register serves BoxService on gs over native gRPC and, on the HTTP port,
 // over Connect, gRPC-Web and the REST routes of its google.api.http
-// annotations.
-func Register(gs *grpcmux.Server, api API, tickets *Tickets) {
-	h := NewHandler(api, tickets)
+// annotations. The two bidirectional streams have no REST route; with
+// grpcmux.WithConnectWebSocket they are also served as Connect over
+// WebSocket.
+func Register(gs *grpcmux.Server, api API, tickets *Tickets, opts ...HandlerOption) {
+	h := NewHandler(api, tickets, opts...)
 	agentboxv1.RegisterBoxServiceServer(gs, h)
 	agentboxv1connect.RegisterBoxServiceHandler(gs.ConnectServer(), connectHandler{h})
 }
@@ -257,20 +293,11 @@ func (h *Handler) CreateBoxTicket(
 		return nil, rpcError(core.NotImplemented("box tickets"))
 	}
 
-	var purpose string
-
-	switch req.GetPurpose() {
-	case agentboxv1.BoxTicketPurpose_BOX_TICKET_PURPOSE_SHELL:
-		purpose = TicketShell
-	case agentboxv1.BoxTicketPurpose_BOX_TICKET_PURPOSE_PORT:
-		purpose = TicketPort
-	case agentboxv1.BoxTicketPurpose_BOX_TICKET_PURPOSE_UNSPECIFIED:
-		return nil, rpcError(core.Invalid("purpose is required"))
-	default:
-		return nil, rpcError(core.Invalid("purpose is required"))
+	if req.GetPurpose() != agentboxv1.BoxTicketPurpose_BOX_TICKET_PURPOSE_PORT {
+		return nil, rpcError(core.Invalid("purpose must be BOX_TICKET_PURPOSE_PORT"))
 	}
 
-	address, expires, err := h.tickets.Issue(ctx, h.api, req.GetBoxId(), purpose, int(req.GetPort()))
+	address, expires, err := h.tickets.Issue(ctx, h.api, req.GetBoxId(), TicketPort, int(req.GetPort()))
 	if err != nil {
 		return nil, rpcError(err)
 	}
@@ -321,6 +348,7 @@ func boxToProto(b *Box) *agentboxv1.Box {
 			Files:          b.Capabilities.Files,
 			Shell:          b.Capabilities.Shell,
 			Ports:          ports,
+			Stdin:          b.Capabilities.Stdin,
 		},
 	}
 }

@@ -444,6 +444,12 @@ func (b *Backend) ExecuteCode(ctx context.Context, s box.Session, req box.CodeRe
 func (b *Backend) ExecuteCommand(
 	ctx context.Context, s box.Session, req box.CommandRequest, emit func(box.Event),
 ) error {
+	if req.Input != nil {
+		// The executeCommand tool of Code Interpreter takes a command and
+		// nothing else.
+		return core.Unsupported("stdin_not_supported: environment %q cannot feed a running command", s.Env.Name)
+	}
+
 	started := time.Now()
 
 	if req.Timeout > 0 {
