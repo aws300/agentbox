@@ -40,8 +40,9 @@ spec:
       port: 8080
       targetPort: http
       appProtocol: kubernetes.io/h2c
-    # The same port for WebSocket upgrades (CDP, shell, the sandbox domain), declared as
-    # HTTP/1.1 so the Gateway forwards the Upgrade instead of opening an h2c stream.
+    # The same port for WebSocket upgrades (CDP, the bidirectional Connect streams, the
+    # sandbox domain), declared as HTTP/1.1 so the Gateway forwards the Upgrade instead of
+    # opening an h2c stream.
     - name: http-ws
       port: 8088
       targetPort: http

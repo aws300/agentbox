@@ -242,8 +242,22 @@ apis:
   timeouts:
     {{- toYaml . | nindent 4 }}
   {{- end }}
+  {{- with ($s.apis.webSocket | default dict).allowedOrigins }}
+  webSocket:
+    allowedOrigins:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
 log:
   {{- toYaml ($s.log | default (dict "level" "info")) | nindent 2 }}
 dependencies:
   redis: {{ .Values.agentbox.redis.dsn | default "" | quote }}
+{{- end -}}
+
+{{/*
+The procedures of agentbox.v1 that are served as Connect over WebSocket: its client and
+bidirectional streams. The Gateway sends their WebSocket handshakes to the HTTP/1.1 port.
+*/}}
+{{- define "agentbox.webSocketProcedures" -}}
+- /agentbox.v1.BoxService/ExecuteCommandStream
+- /agentbox.v1.BoxService/Shell
 {{- end -}}

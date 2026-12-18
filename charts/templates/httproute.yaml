@@ -6,15 +6,21 @@ Routes of the public Gateway.
                       Connect and gRPC services (/agentbox.v1.*), whose server streams run as
                       long as an execution does. No request timeout at the Gateway; unary
                       calls are still bounded by the backend's deadline.
-  <fullname>-ws       /v1/browsers and /v1/boxes (CDP and shell WebSockets and their REST
-                      siblings) over the HTTP/1.1 Service port: no request timeout.
+  <fullname>-ws       Over the HTTP/1.1 Service port, no request timeout: /v1/browsers (the
+                      CDP WebSocket and its REST siblings), /v1/boxes (REST, whose executions
+                      are streams), and the WebSocket handshakes of the bidirectional Connect
+                      procedures (BoxService.Shell and ExecuteCommandStream). A WebSocket
+                      handshake is HTTP/1.1; the h2c port cannot take it. The same procedures
+                      called over gRPC or Connect on HTTP/2 carry no Upgrade header and stay on
+                      the streams route.
   <fullname>-sandbox  Ports inside boxes (and, with sandbox.domain, the E2B layer), HTTP/1.1,
                       no request timeout. With sandbox.domain: everything on *.<domain>. With
                       sandbox.suffix: on *.<parent domain>, only requests whose Host header is
                       exactly a box host (a fully anchored regular expression).
 
 Gateway API picks the longest matching prefix across the routes of one hostname, so /v1/boxes
-goes to the WebSocket route and the rest of /v1 to the API route; no regular expressions are
+goes to the WebSocket route and the rest of /v1 to the API route; an exact path with a header
+match is more specific than the "/" prefix of the streams route. No regular expressions are
 needed. The internal listener and the metrics port are never
 routed.
 */ -}}
@@ -95,13 +101,26 @@ spec:
     {{- end }}
   rules:
     - matches:
-        # /v1/browsers/{id}/cdp (CDP proxy) and /v1/boxes/{id}/shell (terminal) are WebSockets.
+        # /v1/browsers/{id}/cdp (CDP proxy) is a WebSocket.
         - path:
             type: PathPrefix
             value: /v1/browsers
         - path:
             type: PathPrefix
             value: /v1/boxes
+        # Connect over WebSocket: one match per bidirectional procedure of agentbox.v1, and
+        # only its handshake. The list is the helper agentbox.webSocketProcedures, which a
+        # backend test keeps equal to the protos. Browsers and the SDKs send
+        # "Upgrade: websocket" in lower case.
+        {{- range include "agentbox.webSocketProcedures" . | fromYamlArray }}
+        - path:
+            type: Exact
+            value: {{ . }}
+          headers:
+            - name: Upgrade
+              type: Exact
+              value: websocket
+        {{- end }}
       backendRefs:
         - name: {{ $fullname }}
           port: 8088

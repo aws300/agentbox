@@ -148,6 +148,19 @@
                 },
                 "timeouts": {
                   "type": "object"
+                },
+                "webSocket": {
+                  "type": "object",
+                  "properties": {
+                    "allowedOrigins": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^https?://[^/*]+$"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
                 }
               },
               "additionalProperties": false

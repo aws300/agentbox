@@ -35,7 +35,8 @@ agentbox:
   imagePullSecretName: ""
 
   # Public hostname of agentbox. Every public entrance is served here: MCP (/mcp...), Connect
-  # (/agentbox.v1.*), REST (/v1/...), A2A (/a2a/...), the CDP and shell WebSockets, the
+  # (/agentbox.v1.*, also over WebSocket for the bidirectional streams), REST (/v1/...), A2A
+  # (/a2a/...), the CDP WebSocket, the
   # protected-resource metadata and the relay discovery document (/relay/...).
   host: agentbox.example.com
   # Further hostnames routed to the same service, e.g. the default domain of a CDN in front of
@@ -127,6 +128,14 @@ agentbox:
       # Deadline of unary calls. Streams are never bounded by it.
       timeouts:
         default: 120s
+      # Connect over WebSocket: how a browser calls the bidirectional streams
+      # (BoxService.Shell and ExecuteCommandStream), with the Authorization header in the
+      # first WebSocket message. A page served from `host` itself and clients that are not
+      # browsers are always accepted. List here the origins of the other web applications that
+      # may open such a stream, each whole and without a wildcard, e.g.
+      # https://console.example.com. CORS does not apply to WebSocket.
+      webSocket:
+        allowedOrigins: []
 
   # The internal mTLS listener (server.internal of agentbox.yaml): the view page's backend and
   # administration. It has its own ClusterIP Service, is never routed by the Gateway, and the
@@ -310,8 +319,9 @@ agentbox:
     # Request timeout of the API route (unary Connect, REST, metadata). Above the backend's
     # unary deadline (serverConfig.apis.timeouts.default).
     apiRequestTimeout: 150s
-    # Streaming routes (/mcp, /a2a, /v1/browsers, /v1/boxes, Connect streams, the sandbox
-    # hosts) have no request timeout; an idle connection is closed after this.
+    # Streaming routes (/mcp, /a2a, /v1/browsers, /v1/boxes, Connect streams and their
+    # WebSocket form, the sandbox hosts) have no request timeout; an idle connection is closed
+    # after this. The backend ends a bidirectional stream after one hour whatever this says.
     streamIdleTimeout: 3600s
 
   resources:
