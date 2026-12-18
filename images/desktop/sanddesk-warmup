@@ -1,0 +1,12 @@
+#!/bin/sh
+# What a session does first, run once while the runtime is prepared (boxd's
+# /warmup, see ../base/README.md): files of the snapshot are slow on their
+# first read, and this reads the ones the desktop, the stream and a first
+# program need. It leaves nothing running.
+sanddesk stream start \
+  && sanddesk launch org.xfce.mousepad && sanddesk wait 2000 \
+  && sanddesk write "warm-up" && sanddesk screenshot --out /tmp/sanddesk-warmup.png
+code=$?
+sanddesk stop
+rm -f /tmp/sanddesk-warmup.png
+exit "$code"

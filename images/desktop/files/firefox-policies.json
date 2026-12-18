@@ -1,0 +1,10 @@
+{
+  "policies": {
+    "DisableFirstRunPage": true,
+    "OverrideFirstRunPage": "",
+    "OverridePostUpdatePage": "",
+    "DisableTelemetry": true,
+    "DisableAppUpdate": true,
+    "DontCheckDefaultBrowser": true
+  }
+}

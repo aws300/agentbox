@@ -1,0 +1,28 @@
+#!/bin/bash
+# In place of noVNC's launcher (now novnc_proxy.real), at the path E2B's
+# Desktop SDK runs:
+#   cd /opt/noVNC/utils && ./novnc_proxy --vnc localhost:5900 --listen 6080 --web /opt/noVNC
+# One difference from running the launcher directly: it also listens on the
+# port the environment serves (8081, or $SANDDESK_STREAM_PORT), because E2B's
+# default, 6080, is outside the range a Runtime v2 can expose. Open the stream
+# with that port: stream.start(port=8081).
+# The proxies are children of this command, so they end with it (the SDK's
+# stream.stop kills it) and, like it, run on when the SDK disconnects.
+here=/opt/noVNC/utils
+served="${SANDDESK_STREAM_PORT:-8081}"
+listen=6080
+prev=""
+for a in "$@"; do
+  [ "$prev" = "--listen" ] && listen="${a##*:}"
+  prev="$a"
+done
+# bash, for /dev/tcp
+listening() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+start() { # PORT: the launcher with the caller's arguments, on PORT
+  port="$1"; shift
+  listening "$port" && return 0
+  SANDDESK_DESKTOP=1 "$here/novnc_proxy.real" "$@" --listen "$port" </dev/null &
+}
+start "$listen" "$@"
+[ "$served" = "$listen" ] || start "$served" "$@"
+wait

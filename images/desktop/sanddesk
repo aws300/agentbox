@@ -1,0 +1,962 @@
+#!/usr/bin/python3 -I
+# sanddesk: the graphical desktop of a sandbox box, built the way E2B Desktop
+# is built (README.md): Xvfb, an Xfce session, x11vnc and noVNC, driven with
+# xdotool and scrot. This file is the box-side half of what E2B's Desktop SDK
+# does from the client: the same commands, flags and names, run through the
+# box's exec API.
+#
+# The command lines, the key table and the stream URL parameters are adapted
+# from the E2B Desktop SDK (packages/desktop-js/src/sandbox.ts in
+# github.com/e2b-dev/E2B, MIT License, Copyright (c) 2025 FOUNDRYLABS, INC.);
+# see /usr/local/share/sanddesk/licenses.
+#
+# Every command prints exactly one JSON object on stdout. It exits 0 on
+# success, and non-zero with {"error": "..."} otherwise. Nothing runs until
+# `start` or `stream start` is called; what they start outlives the command
+# and logs under /tmp/sanddesk. What it must remember, and the stream's key,
+# is kept under ~/.sanddesk: /tmp can be read through the box's file API.
+import argparse
+import fcntl
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+DISPLAY = ":0"  # E2B's display
+VNC_PORT = 5900  # E2B's; loopback only here
+STREAM_PORT = 8081  # the port the environment exposes (E2B: 6080)
+STREAM_PATH = "/vnc.html"
+NOVNC = "/opt/noVNC"
+# noVNC's own launcher. utils/novnc_proxy, the path E2B's SDK runs, is a shim
+# that starts this one on the served port as well (see README.md, "With the
+# E2B Desktop SDK").
+NOVNC_PROXY = NOVNC + "/utils/novnc_proxy.real"
+DIR = "/tmp/sanddesk"  # logs
+# The records, the lock, the stream's key and the session's runtime directory.
+# Not under /tmp: the image lets the box's file API read files there.
+PRIVATE = os.path.join(os.path.expanduser("~"), ".sanddesk")
+STATE = PRIVATE + "/state.json"
+VNC_PASSWD = PRIVATE + "/vncpasswd"
+# Where desktop entries are, in the order gtk-launch looks.
+APP_DIRS = (os.path.join(os.path.expanduser("~"), ".local/share/applications"),
+            "/usr/local/share/applications", "/usr/share/applications")
+WORKDIR = os.environ.get("BOXD_ROOT") or "/workspace"
+DEFAULT_RESOLUTION = (1280, 800)
+DEFAULT_DPI = 96
+# Every process of the desktop carries this variable, so `stop` finds them all.
+MARK = "SANDDESK_DESKTOP"
+
+# E2B Desktop SDK: MOUSE_BUTTONS and KEYS, unchanged.
+MOUSE_BUTTONS = {"left": 1, "right": 3, "middle": 2}
+KEYS = {
+    "alt": "Alt_L", "alt_left": "Alt_L", "alt_right": "Alt_R", "backspace": "BackSpace",
+    "break": "Pause", "caps_lock": "Caps_Lock", "cmd": "Super_L", "command": "Super_L",
+    "control": "Control_L", "control_left": "Control_L", "control_right": "Control_R",
+    "ctrl": "Control_L", "del": "Delete", "delete": "Delete", "down": "Down", "end": "End",
+    "enter": "Return", "esc": "Escape", "escape": "Escape",
+    "f1": "F1", "f2": "F2", "f3": "F3", "f4": "F4", "f5": "F5", "f6": "F6",
+    "f7": "F7", "f8": "F8", "f9": "F9", "f10": "F10", "f11": "F11", "f12": "F12",
+    "home": "Home", "insert": "Insert", "left": "Left", "menu": "Menu", "meta": "Meta_L",
+    "num_lock": "Num_Lock", "page_down": "Page_Down", "page_up": "Page_Up", "pause": "Pause",
+    "print": "Print", "right": "Right", "scroll_lock": "Scroll_Lock", "shift": "Shift_L",
+    "shift_left": "Shift_L", "shift_right": "Shift_R", "space": "space", "super": "Super_L",
+    "super_left": "Super_L", "super_right": "Super_R", "tab": "Tab", "up": "Up",
+    "win": "Super_L", "windows": "Super_L",
+    "return": "Return", "kp_enter": "KP_Enter", "control_l": "Control_L",
+    "control_r": "Control_R", "shift_l": "Shift_L", "shift_r": "Shift_R", "alt_l": "Alt_L",
+    "alt_r": "Alt_R", "super_l": "Super_L", "super_r": "Super_R", "meta_l": "Meta_L",
+    "meta_r": "Meta_R", "pageup": "Page_Up", "pagedown": "Page_Down", "prior": "Prior",
+    "next": "Next",
+}
+
+
+class Failure(Exception):
+    """An error reported to the caller as {"error": ...}."""
+
+
+# ---------------------------------------------------------------- processes
+
+
+def load_state():
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            state = json.load(f)
+        return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state):
+    tmp = STATE + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # it may hold the auth key
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(state, f)
+    os.replace(tmp, STATE)
+
+
+def comm(pid):
+    try:
+        with open(f"/proc/{pid}/comm", encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def zombie(pid):
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] == "Z"
+    except (OSError, IndexError):
+        return True
+
+
+def alive(state, name):
+    """The process recorded under name is running and is still that program."""
+    rec = state.get(name)
+    if not isinstance(rec, dict):
+        return False
+    pid = rec.get("pid")
+    return bool(pid) and comm(pid) in rec.get("comm", ()) and not zombie(pid)
+
+
+def own_pids():
+    uid = os.getuid()
+    for entry in os.listdir("/proc"):
+        if entry.isdigit():
+            try:
+                if os.stat(f"/proc/{entry}").st_uid == uid:
+                    yield int(entry)
+            except OSError:
+                pass
+
+
+def running(name):
+    """A process of this user with that name exists (E2B: pgrep -x)."""
+    return any(comm(pid) == name and not zombie(pid) for pid in own_pids())
+
+
+def marked_pids():
+    """Every process the desktop started, and what those started."""
+    me = os.getpid()
+    needle = (MARK + "=1").encode()
+    for pid in own_pids():
+        if pid == me:
+            continue
+        try:
+            with open(f"/proc/{pid}/environ", "rb") as f:
+                if needle in f.read().split(b"\0"):
+                    yield pid
+        except OSError:
+            pass
+
+
+def desktop_env():
+    env = dict(os.environ)
+    env["DISPLAY"] = DISPLAY
+    env[MARK] = "1"
+    # A UTF-8 locale: without one, programs read typed non-ASCII text as Latin-1.
+    if env.get("LC_ALL", env.get("LANG", "C")) in ("", "C", "POSIX"):
+        env.pop("LC_ALL", None)
+        env["LANG"] = "C.UTF-8"
+    if not env.get("XDG_RUNTIME_DIR"):
+        run = PRIVATE + "/run"
+        os.makedirs(run, mode=0o700, exist_ok=True)
+        env["XDG_RUNTIME_DIR"] = run
+    return env
+
+
+def spawn(state, name, argv, cwd="/", env=None, comms=()):
+    """Start argv in a session of its own, detached from the caller's pipes,
+    logging to DIR/name.log: the exec call that runs sanddesk ends, and the
+    box daemon then ends that call's process group and waits for its pipes.
+    comms: the names the process has when it is a script (its interpreter)."""
+    with open(f"{DIR}/{name}.log", "ab") as log:
+        try:
+            proc = subprocess.Popen(
+                argv, cwd=cwd, env=env or desktop_env(), stdin=subprocess.DEVNULL,
+                stdout=log, stderr=log, start_new_session=True, close_fds=True,
+            )
+        except OSError as e:
+            raise Failure(f"cannot start {argv[0]}: {e.strerror}") from e
+    if state is not None:
+        state[name] = {"pid": proc.pid, "comm": [os.path.basename(argv[0])[:15], *comms]}
+        save_state(state)
+    return proc
+
+
+def end_group(state, name, wait=3.0):
+    """Stop the process recorded under name and its session."""
+    rec = state.pop(name, None)
+    if not isinstance(rec, dict) or not rec.get("pid"):
+        return
+    pid = rec["pid"]
+    if comm(pid) not in rec.get("comm", ()):
+        return
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(pid, sig)
+        except OSError:
+            # Not the leader of a group (a server somebody else started).
+            try:
+                os.kill(pid, sig)
+            except OSError:
+                return
+        deadline = time.monotonic() + wait
+        while time.monotonic() < deadline:
+            if not comm(pid) or zombie(pid):
+                return
+            time.sleep(0.05)
+
+
+def wait_for(seconds, check, interval=0.1):
+    deadline = time.monotonic() + seconds
+    while True:
+        if check():
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(interval)
+
+
+XDOTOOL = "/usr/bin/xdotool"  # not the shim of that name in /usr/local/bin
+
+
+def x(argv, timeout=30, check=True):
+    """Run an X client on the desktop's display and return its stdout."""
+    env = dict(os.environ)
+    env["DISPLAY"] = DISPLAY
+    try:
+        p = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                           timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as e:
+        raise Failure(f"{argv[0]} did not finish in {timeout} s") from e
+    except OSError as e:
+        raise Failure(f"cannot run {argv[0]}: {e.strerror}") from e
+    out = p.stdout.decode("utf-8", "replace")
+    if check and p.returncode != 0:
+        err = [line.strip() for line in p.stderr.decode("utf-8", "replace").splitlines() if line.strip()]
+        raise Failure(f"{argv[0]} failed: {err[0] if err else 'exit ' + str(p.returncode)}")
+    return out
+
+
+def tail(name):
+    try:
+        with open(f"{DIR}/{name}.log", encoding="utf-8", errors="replace") as f:
+            lines = [line.strip() for line in f.read().splitlines() if line.strip()]
+        return lines[-1][:300] if lines else ""
+    except OSError:
+        return ""
+
+
+def port_open(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+# ------------------------------------------------------------------ desktop
+
+
+def x_ready():
+    env = dict(os.environ, DISPLAY=DISPLAY)
+    return subprocess.run(["/usr/bin/xdpyinfo", "-display", DISPLAY], env=env, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                          check=False).returncode == 0
+
+
+def xfce_ready():
+    # E2B: pgrep -x xfce4-session && pgrep -x xfwm4 && pgrep -x xfdesktop
+    return running("xfce4-session") and running("xfwm4") and running("xfdesktop")
+
+
+def foreign_xvfb():
+    """An X server on the desktop's display that sanddesk did not start: the
+    E2B Desktop SDK runs `Xvfb :0 -screen 0 WxHx24 -dpi N ...` itself."""
+    for pid in own_pids():
+        if comm(pid) != "Xvfb" or zombie(pid):
+            continue
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                argv = [a.decode("utf-8", "replace") for a in f.read().split(b"\0")]
+        except OSError:
+            continue
+        if DISPLAY in argv[1:]:
+            return pid, argv
+    return None
+
+
+def adopt(state):
+    """Take over a desktop that was started without sanddesk, so that both
+    ways of driving it see one desktop: its X server is recorded with the
+    size and resolution it was started with, and `stop` stops it."""
+    if alive(state, "xvfb"):
+        return
+    found = foreign_xvfb()
+    if not found:
+        return
+    pid, argv = found
+    width, height, dpi = DEFAULT_RESOLUTION[0], DEFAULT_RESOLUTION[1], DEFAULT_DPI
+    for i, a in enumerate(argv):
+        if a == "-screen" and i + 2 < len(argv):
+            m = re.match(r"(\d+)x(\d+)", argv[i + 2])
+            if m:
+                width, height = int(m.group(1)), int(m.group(2))
+        if a == "-dpi" and i + 1 < len(argv) and argv[i + 1].isdigit():
+            dpi = int(argv[i + 1])
+    for key in ("xfce", "x11vnc", "novnc", "stream", "keymap"):
+        state.pop(key, None)  # they were another X server's
+    state.update(xvfb={"pid": pid, "comm": ["Xvfb"]}, width=width, height=height, dpi=dpi)
+    save_state(state)
+
+
+def foreign_session_groups():
+    """The process groups of Xfce sessions that sanddesk did not start."""
+    mine = os.getpgrp()
+    marked = set(marked_pids())
+    groups = set()
+    for pid in own_pids():
+        if comm(pid) == "xfce4-session" and pid not in marked and not zombie(pid):
+            try:
+                group = os.getpgid(pid)
+            except OSError:
+                continue
+            if group not in (0, 1, mine):
+                groups.add(group)
+    return groups
+
+
+def desktop_running(state):
+    return alive(state, "xvfb") and x_ready()
+
+
+def require_desktop(state):
+    if not desktop_running(state):
+        raise Failure("the desktop is not running; run `sanddesk start` first")
+
+
+def describe(state, **more):
+    out = {"display": DISPLAY, "width": state.get("width", DEFAULT_RESOLUTION[0]),
+           "height": state.get("height", DEFAULT_RESOLUTION[1])}
+    out.update(more)
+    return out
+
+
+def start_desktop(state, resolution=None, dpi=None):
+    """Xvfb and the Xfce session; each only if it is not running."""
+    if alive(state, "xvfb"):
+        have = (state.get("width"), state.get("height"))
+        if resolution and resolution != have:
+            raise Failure(f"the desktop is running at {have[0]}x{have[1]}; "
+                          "run `sanddesk stop` first to change the resolution")
+        if dpi and dpi != state.get("dpi"):
+            raise Failure(f"the desktop is running at {state.get('dpi')} dpi; "
+                          "run `sanddesk stop` first to change it")
+    else:
+        # A new X server: what ran on the old one went with it.
+        stop_all(state)
+        width, height = resolution or DEFAULT_RESOLUTION
+        state.update(width=width, height=height, dpi=dpi or DEFAULT_DPI)
+        # E2B's command line, unchanged.
+        spawn(state, "xvfb", ["/usr/bin/Xvfb", DISPLAY, "-ac", "-screen", "0", f"{width}x{height}x24",
+                              "-retro", "-dpi", str(state["dpi"]),
+                              "-nolisten", "tcp", "-nolisten", "unix"])
+        if not wait_for(10, x_ready):
+            raise Failure(f"Could not start Xvfb ({tail('xvfb') or 'see ' + DIR + '/xvfb.log'})")
+
+    if not running("xfce4-session"):
+        spawn(state, "xfce", ["/usr/bin/startxfce4"], cwd=WORKDIR if os.path.isdir(WORKDIR) else "/",
+              comms=("sh", "xfce4-session"))
+    if not wait_for(60, xfce_ready):
+        raise Failure(f"Could not start XFCE (see {DIR}/xfce.log)")
+
+
+def stream_leftovers():
+    """Processes of an earlier stream that the records no longer name."""
+    for pid in marked_pids():
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                argv = f.read().split(b"\0")
+        except OSError:
+            continue
+        if comm(pid) == "x11vnc" or any(a.startswith(NOVNC.encode() + b"/") for a in argv):
+            yield pid
+
+
+def stop_stream(state):
+    end_group(state, "novnc")
+    end_group(state, "x11vnc")
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        pids = list(stream_leftovers())
+        if not pids:
+            break
+        for pid in pids:
+            try:
+                os.kill(pid, sig)
+            except OSError:
+                pass
+        wait_for(2, lambda: not any(True for _ in stream_leftovers()))
+    state.pop("stream", None)
+    try:
+        os.unlink(VNC_PASSWD)
+    except OSError:
+        pass
+    save_state(state)
+
+
+def stop_all(state):
+    stop_stream(state)
+    end_group(state, "xfce", wait=2.0)
+    # A session somebody else started on the display (E2B's SDK: startxfce4).
+    # The session ends on SIGTERM; what it leaves in its group (dbus-launch)
+    # does not.
+    groups = foreign_session_groups()
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        for group in groups:
+            try:
+                os.killpg(group, sig)
+            except OSError:
+                pass
+        if sig == signal.SIGTERM and groups:
+            wait_for(2, lambda: not foreign_session_groups())
+    end_group(state, "xvfb")
+    # What the session started on its own (settings daemon, D-Bus, programs
+    # opened from the desktop).
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        pids = list(marked_pids())
+        if not pids:
+            break
+        for pid in pids:
+            try:
+                os.kill(pid, sig)
+            except OSError:
+                pass
+        wait_for(2, lambda: not any(True for _ in marked_pids()))
+    for path in ("/tmp/.X0-lock", "/tmp/.X11-unix/X0"):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    for key in ("width", "height", "dpi", "keymap"):
+        state.pop(key, None)
+    save_state(state)
+
+
+# ------------------------------------------------------------------- stream
+
+
+def novnc_pids():
+    """Every noVNC proxy of this user, whoever started it."""
+    for pid in own_pids():
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                argv = f.read().split(b"\0")
+        except OSError:
+            continue
+        if any(a.startswith(NOVNC.encode() + b"/utils/novnc_proxy") for a in argv):
+            yield pid
+
+
+def stream_running(state):
+    s = state.get("stream")
+    if not s:
+        return False
+    if s.get("shared"):  # parts of it were started by E2B's SDK
+        return running("x11vnc") and port_open(VNC_PORT) and port_open(s.get("port", STREAM_PORT))
+    return alive(state, "x11vnc") and alive(state, "novnc")
+
+
+def stream_info(state, with_key=True):
+    s = state.get("stream") or {}
+    out = {"port": s.get("port", STREAM_PORT), "path": STREAM_PATH}
+    if with_key and s.get("authKey"):
+        out["authKey"] = s["authKey"]
+    return out
+
+
+def stream_start(state, window_id, require_auth, port):
+    want = {"windowId": window_id, "requireAuth": bool(require_auth), "port": port}
+    if stream_running(state):
+        have = state.get("stream") or {}
+        if all(have.get(k) == v for k, v in want.items()):
+            return stream_info(state)
+        # E2B: "Stream is already running".
+        raise Failure("Stream is already running with other options; run `sanddesk stream stop` first")
+    stop_stream(state)
+    start_desktop(state)
+    # An x11vnc somebody else started on this display (E2B's SDK: stream.start)
+    # is used as it is; so is a proxy that already listens on the port.
+    foreign_vnc = running("x11vnc") and port_open(VNC_PORT)
+    foreign_proxy = port_open(port) and any(novnc_pids())
+    if foreign_vnc and (require_auth or window_id):
+        raise Failure("x11vnc is already running; stop it first (`pkill x11vnc`) to use "
+                      "--require-auth or --window-id")
+    if port_open(VNC_PORT) and not foreign_vnc:
+        raise Failure(f"port {VNC_PORT} is in use by another program")
+    if port_open(port) and not foreign_proxy:
+        raise Failure(f"port {port} is in use by another program")
+
+    # E2B's x11vnc flags; -localhost because only the proxy below talks to it.
+    argv = ["x11vnc", "-display", DISPLAY, "-forever", "-wait", "50", "-shared",
+            "-rfbport", str(VNC_PORT), "-localhost", "-norc", "-desktop", "Desktop"]
+    key = None
+    if require_auth:
+        # E2B: a random string of 16 letters and digits, stored with
+        # `x11vnc -storepasswd`. (VNC authentication reads its first 8.)
+        alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+        key = "".join(secrets.choice(alphabet) for _ in range(16))
+        passwd = VNC_PASSWD
+        x(["x11vnc", "-storepasswd", key, passwd])
+        os.chmod(passwd, 0o600)
+        argv += ["-rfbauth", passwd]
+    else:
+        argv.append("-nopw")
+    if window_id:
+        argv += ["-id", window_id]
+    if not foreign_vnc:
+        spawn(state, "x11vnc", argv)
+        if not wait_for(15, lambda: port_open(VNC_PORT) or not alive(state, "x11vnc")) \
+                or not alive(state, "x11vnc"):
+            stop_stream(state)
+            raise Failure(f"Could not start x11vnc ({tail('x11vnc')})")
+
+    # E2B: cd /opt/noVNC/utils && ./novnc_proxy --vnc localhost:5900 --listen 6080 --web /opt/noVNC
+    # Added: no directory listings, and a WebSocket ping so that proxies on
+    # the way do not close a stream nobody is moving in.
+    if not foreign_proxy:
+        spawn(state, "novnc", [NOVNC_PROXY, "--vnc", f"localhost:{VNC_PORT}",
+                               "--listen", str(port), "--web", NOVNC,
+                               "--file-only", "--heartbeat", "30"], cwd=NOVNC + "/utils",
+              comms=("env", "bash"))
+        if not wait_for(15, lambda: port_open(port) or not alive(state, "novnc")) \
+                or not alive(state, "novnc"):
+            stop_stream(state)
+            raise Failure(f"Could not start noVNC server ({tail('novnc')})")
+    state["stream"] = dict(want, authKey=key, shared=bool(foreign_vnc or foreign_proxy))
+    save_state(state)
+    return stream_info(state)
+
+
+# ------------------------------------------------------------------ actions
+
+
+def map_key(key):
+    return KEYS.get(key.lower(), key.lower())
+
+
+def map_keys(key):
+    parts = key.split("+")
+    if len(parts) > 1 and all(parts):
+        return "+".join(map_key(p) for p in parts)
+    return map_key(key)
+
+
+def cursor():
+    m = re.search(r"x:(\d+)\s+y:(\d+)", x([XDOTOOL, "getmouselocation"]))
+    if not m:
+        raise Failure("Failed to parse cursor position")
+    return {"x": int(m.group(1)), "y": int(m.group(2))}
+
+
+def move(px, py):
+    # No --sync, as in E2B: it waits for a motion event that never comes when
+    # the pointer is already there.
+    x([XDOTOOL, "mousemove", str(px), str(py)])
+
+
+def click(args, button, repeat=1):
+    if (args.x is None) != (args.y is None):
+        raise Failure("give both x and y, or neither")
+    if args.x is not None:
+        move(args.x, args.y)
+    if repeat > 1:
+        x([XDOTOOL, "click", "--repeat", str(repeat), str(button)])
+    else:
+        x([XDOTOOL, "click", "--delay", "0", str(button)])
+    return cursor()
+
+
+def screen_size():
+    m = re.search(r"(\d+)x(\d+)", x(["xrandr"]))
+    if not m:
+        raise Failure("Failed to parse screen size")
+    return {"width": int(m.group(1)), "height": int(m.group(2))}
+
+
+def premap(state, text):
+    """Give every character of text that the keyboard map lacks a key of its
+    own before it is typed. `xdotool type` otherwise borrows one key, maps it
+    to the character and takes the mapping back right after the key event; a
+    program that reads the map a moment late (a busy one, or the last
+    character) then sees no character at all and drops it. Keys mapped here
+    stay mapped; when the unused keys run out the oldest is reused."""
+    wanted = [c for c in dict.fromkeys(text) if ord(c) > 0x7e and c.isprintable()]
+    if not wanted:
+        return
+    keymap = state.setdefault("keymap", {"free": None, "chars": {}})
+    if keymap["free"] is None:
+        # Keys without any symbol, except the last, which xdotool borrows.
+        free = [int(m.group(1)) for m in re.finditer(r"^keycode\s+(\d+) =\s*$", x(["xmodmap", "-pke"]), re.M)]
+        keymap["free"] = free[:-1]
+    chars, free, changes = keymap["chars"], keymap["free"], []
+    for c in wanted:
+        if c in chars:
+            continue
+        if free:
+            code = free.pop(0)
+        else:
+            old = next((o for o in chars if o not in wanted), None)
+            if old is None:
+                break  # more distinct characters than keys: xdotool's way for the rest
+            code = chars.pop(old)
+        chars[c] = code
+        sym = f"U{ord(c):04X}"
+        changes += ["-e", f"keycode {code} = {sym} {sym}"]
+    save_state(state)
+    if changes:
+        x(["xmodmap", *changes])
+        time.sleep(0.2)  # programs learn of the new map
+
+
+def applications():
+    """The installed desktop entries: id -> (the program it runs, shown)."""
+    apps = {}
+    for directory in APP_DIRS:
+        try:
+            names = sorted(os.listdir(directory))
+        except OSError:
+            continue
+        for name in names:
+            if not name.endswith(".desktop") or name[:-8] in apps:
+                continue
+            program, shown = "", True
+            try:
+                with open(os.path.join(directory, name), encoding="utf-8", errors="replace") as f:
+                    for line in f:
+                        if line.startswith("Exec=") and not program:
+                            words = line[5:].split()
+                            program = os.path.basename(words[0]) if words else ""
+                        elif line.strip() in ("NoDisplay=true", "Hidden=true"):
+                            shown = False
+            except OSError:
+                continue
+            apps[name[:-8]] = (program, shown)
+    return apps
+
+
+def launch_argv(application, uri):
+    """The command that starts an application named by its desktop id
+    (org.xfce.mousepad), by the last part of the id or the program of its
+    entry (mousepad), or by a program on the PATH."""
+    apps = applications()
+    low = application.lower()
+    found = [application] if application in apps else []
+    for match in (lambda i, p: i.lower() == low,
+                  lambda i, p: i.lower().rsplit(".", 1)[-1] == low,
+                  lambda i, p: p.lower() == low):
+        if not found:
+            # An entry that is shown before a hidden one, then by name.
+            found = sorted((i for i, (p, _) in apps.items() if match(i, p)),
+                           key=lambda i: (not apps[i][1], i))
+    if found:
+        return ["/usr/bin/gtk-launch", found[0]] + ([uri] if uri else [])
+    program = shutil.which(application) if "/" not in application else None
+    if program:
+        return [program] + ([uri] if uri else [])
+    shown = sorted(i for i, (_, visible) in apps.items() if visible)
+    raise Failure(f"no application named {application!r}: give a desktop id or a program name, "
+                  f"one of: {', '.join(shown[:40])}")
+
+
+def detached(name, argv):
+    """E2B runs these in the background and disconnects. Report a failure that
+    shows at once (no such application, nothing to open the file with)."""
+    proc = spawn(None, name, argv, cwd=WORKDIR if os.path.isdir(WORKDIR) else "/")
+    try:
+        code = proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        return proc.pid
+    if code != 0:
+        raise Failure(f"{os.path.basename(argv[0])} failed: {tail(name) or 'exit ' + str(code)}")
+    return proc.pid
+
+
+def action(args, state):
+    cmd = args.command
+    if cmd == "screenshot":
+        # A relative --out is relative to the current directory, and is
+        # reported as it was given.
+        out = args.out or os.path.join(WORKDIR, "screenshot.png")
+        x(["scrot", "--pointer", "--overwrite", os.path.abspath(out)])  # E2B: scrot --pointer
+        with open(out, "rb") as f:
+            head = f.read(24)
+        if head[:8] != b"\x89PNG\r\n\x1a\n":
+            raise Failure(f"{out} is not a PNG image")
+        return {"path": out, "bytes": os.path.getsize(out),
+                "width": int.from_bytes(head[16:20], "big"),
+                "height": int.from_bytes(head[20:24], "big")}
+    if cmd == "left-click":
+        return click(args, 1)
+    if cmd == "right-click":
+        return click(args, 3)
+    if cmd == "middle-click":
+        return click(args, 2)
+    if cmd == "double-click":
+        return click(args, 1, repeat=2)
+    if cmd == "move-mouse":
+        move(args.x, args.y)
+        return cursor()
+    if cmd in ("mouse-press", "mouse-release"):
+        verb = "mousedown" if cmd == "mouse-press" else "mouseup"
+        x([XDOTOOL, verb, str(MOUSE_BUTTONS[args.button])])
+        return {"button": args.button}
+    if cmd == "scroll":
+        x([XDOTOOL, "click", "--repeat", str(args.amount), "4" if args.direction == "up" else "5"])
+        return {"direction": args.direction, "amount": args.amount}
+    if cmd == "drag":
+        move(args.x1, args.y1)
+        x([XDOTOOL, "mousedown", "1"])
+        try:
+            move(args.x2, args.y2)
+        finally:
+            x([XDOTOOL, "mouseup", "1"])
+        return {"from": {"x": args.x1, "y": args.y1}, "to": {"x": args.x2, "y": args.y2}}
+    if cmd == "write":
+        text = " ".join(args.text)
+        # E2B: chunks of 25, `xdotool type --delay 75 -- chunk`. Chunks are
+        # counted in characters here, so one is never cut inside a character.
+        for i in range(0, len(text), args.chunk_size):
+            chunk = text[i:i + args.chunk_size]
+            premap(state, chunk)
+            x([XDOTOOL, "type", "--delay", str(args.delay), "--", chunk],
+              timeout=30 + len(chunk) * args.delay / 500)
+        return {"characters": len(text)}
+    if cmd == "premap":  # the xdotool shim, before a `type` of the E2B SDK
+        premap(state, " ".join(args.text))
+        return {}
+    if cmd == "press":
+        if len(args.key) > 1:
+            combo = "+".join(map_key(k) for k in args.key)
+        else:
+            combo = map_keys(args.key[0])
+        x([XDOTOOL, "key", combo])
+        return {"key": combo}
+    if cmd == "get-screen-size":
+        return screen_size()
+    if cmd == "get-cursor-position":
+        return cursor()
+    if cmd == "get-current-window-id":
+        return {"windowId": x([XDOTOOL, "getwindowfocus"]).strip()}
+    if cmd == "get-application-windows":
+        out = x([XDOTOOL, "search", "--onlyvisible", "--class", args.application], check=False)
+        return {"windows": out.split()}
+    if cmd == "get-window-title":
+        return {"title": x([XDOTOOL, "getwindowname", args.window_id]).rstrip("\n")}
+    if cmd == "launch":
+        return {"application": args.application,
+                "pid": detached("launch", launch_argv(args.application, args.uri))}
+    if cmd == "open":
+        if "://" not in args.target and not os.path.exists(args.target):
+            raise Failure(f"no such file: {args.target}")
+        return {"target": args.target, "pid": detached("open", ["/usr/bin/xdg-open", args.target])}
+    raise Failure(f"unknown command: {cmd}")
+
+
+# --------------------------------------------------------------------- main
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise Failure(f"{message} (see `sanddesk --help`)")
+
+
+def resolution(value):
+    m = re.fullmatch(r"([1-9]\d{2,3})x([1-9]\d{2,3})", value)
+    if not m:
+        raise argparse.ArgumentTypeError("must be WIDTHxHEIGHT, for example 1280x800")
+    return int(m.group(1)), int(m.group(2))
+
+
+def positive(value):
+    n = int(value)
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return n
+
+
+def coordinate(value):
+    n = int(value)
+    if n < 0:
+        raise argparse.ArgumentTypeError("must be 0 or more")
+    return n
+
+
+def window(value):
+    if not re.fullmatch(r"\d+|0x[0-9a-fA-F]+", value):
+        raise argparse.ArgumentTypeError("must be a window id")
+    return value
+
+
+def parser():
+    p = Parser(prog="sanddesk", description="The graphical desktop of the box (E2B Desktop's "
+               "stack and vocabulary). Every command prints one JSON object.")
+    sub = p.add_subparsers(dest="command", required=True, parser_class=Parser)
+
+    s = sub.add_parser("start", help="Xvfb on :0 and the Xfce session")
+    s.add_argument("--resolution", type=resolution, metavar="WIDTHxHEIGHT")
+    s.add_argument("--dpi", type=positive)
+    sub.add_parser("status", help="what is running")
+    sub.add_parser("stop", help="stop the stream and the desktop")
+
+    st = sub.add_parser("stream", help="the desktop in a browser (x11vnc + noVNC)")
+    stsub = st.add_subparsers(dest="stream_command", required=True, parser_class=Parser)
+    ss = stsub.add_parser("start")
+    ss.add_argument("--window-id", type=window, help="stream one window instead of the screen")
+    ss.add_argument("--require-auth", action="store_true", help="protect the stream with a key")
+    ss.add_argument("--port", type=positive, default=STREAM_PORT, help=argparse.SUPPRESS)
+    stsub.add_parser("stop")
+    stsub.add_parser("status")
+
+    s = sub.add_parser("screenshot")
+    s.add_argument("--out", metavar="FILE.png")
+    for name in ("left-click", "right-click", "middle-click", "double-click"):
+        s = sub.add_parser(name)
+        s.add_argument("x", type=coordinate, nargs="?")
+        s.add_argument("y", type=coordinate, nargs="?")
+    s = sub.add_parser("move-mouse")
+    s.add_argument("x", type=coordinate)
+    s.add_argument("y", type=coordinate)
+    for name in ("mouse-press", "mouse-release"):
+        s = sub.add_parser(name)
+        s.add_argument("button", nargs="?", default="left", choices=sorted(MOUSE_BUTTONS))
+    s = sub.add_parser("scroll")
+    s.add_argument("direction", choices=["up", "down"])
+    s.add_argument("amount", type=positive, nargs="?", default=1)
+    s = sub.add_parser("drag")
+    for name in ("x1", "y1", "x2", "y2"):
+        s.add_argument(name, type=coordinate)
+    s = sub.add_parser("write")
+    s.add_argument("--chunk-size", type=positive, default=25)
+    s.add_argument("--delay", type=coordinate, default=75, metavar="MS")
+    s.add_argument("text", nargs="+")
+    s = sub.add_parser("premap", help=argparse.SUPPRESS)
+    s.add_argument("text", nargs="+")
+    s = sub.add_parser("press")
+    s.add_argument("key", nargs="+")
+    sub.add_parser("get-screen-size")
+    sub.add_parser("get-cursor-position")
+    sub.add_parser("get-current-window-id")
+    s = sub.add_parser("get-application-windows")
+    s.add_argument("application")
+    s = sub.add_parser("get-window-title")
+    s.add_argument("window_id", type=window)
+    s = sub.add_parser("launch")
+    s.add_argument("application")
+    s.add_argument("uri", nargs="?")
+    s = sub.add_parser("open")
+    s.add_argument("target")
+    s = sub.add_parser("wait")
+    s.add_argument("ms", type=coordinate)
+    return p
+
+
+# Commands whose positional arguments are data: text, key names, application
+# names, paths. A value that starts with "-" is never read as an option.
+DATA_COMMANDS = {"write": ("--chunk-size", "--delay"), "premap": (), "press": (), "launch": (), "open": ()}
+
+
+def protect(argv):
+    """Insert "--" before the positional arguments of a data command, after
+    its own options, unless the caller wrote it."""
+    if not argv or argv[0] not in DATA_COMMANDS or argv[1:] in (["-h"], ["--help"]):
+        return argv
+    options = DATA_COMMANDS[argv[0]]
+    i = 1
+    while i < len(argv):
+        if argv[i] in options:
+            i += 2
+        elif argv[i].split("=", 1)[0] in options and "=" in argv[i]:
+            i += 1
+        else:
+            break
+    if i < len(argv) and argv[i] == "--":
+        return argv
+    return argv[:i] + ["--"] + argv[i:]
+
+
+def run(args):
+    if args.command == "wait":  # E2B: sleep ms/1000; needs no desktop and no lock
+        time.sleep(args.ms / 1000)
+        return {"waited": args.ms}
+
+    os.makedirs(DIR, mode=0o700, exist_ok=True)
+    os.makedirs(PRIVATE, mode=0o700, exist_ok=True)
+    # One command at a time changes what is running.
+    lock = os.open(PRIVATE + "/lock", os.O_WRONLY | os.O_CREAT, 0o600)
+    deadline = time.monotonic() + 180
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise Failure("another sanddesk command is running") from None
+            time.sleep(0.05)
+    state = load_state()
+    adopt(state)
+
+    if args.command == "start":
+        start_desktop(state, args.resolution, args.dpi)
+        return describe(state, running=True)
+    if args.command == "status":
+        up = desktop_running(state)
+        stream = stream_info(state, with_key=False)
+        stream.update(running=stream_running(state),
+                      requireAuth=bool((state.get("stream") or {}).get("requireAuth")))
+        return describe(state, running=up, xfce=up and xfce_ready(), stream=stream)
+    if args.command == "stop":
+        stop_all(state)
+        return {"running": False}
+    if args.command == "stream":
+        if args.stream_command == "start":
+            return stream_start(state, args.window_id, args.require_auth, args.port)
+        if args.stream_command == "stop":
+            stop_stream(state)
+            return {"running": False}
+        out = stream_info(state, with_key=False)
+        s = state.get("stream") or {}
+        out.update(running=stream_running(state), requireAuth=bool(s.get("requireAuth")))
+        if s.get("windowId"):
+            out["windowId"] = s["windowId"]
+        return out
+
+    require_desktop(state)
+    return action(args, state)
+
+
+def main():
+    try:
+        try:
+            args = parser().parse_args(protect(sys.argv[1:]))
+        except SystemExit as e:  # --help
+            if e.code in (0, None):
+                raise
+            raise Failure("bad arguments") from None
+        result = run(args)
+    except Failure as e:
+        print(json.dumps({"error": str(e)}, ensure_ascii=False, separators=(",", ":")))
+        return 1
+    except Exception as e:  # pylint: disable=broad-except
+        print(json.dumps({"error": f"{type(e).__name__}: {e}"}, ensure_ascii=False, separators=(",", ":")))
+        return 1
+    print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

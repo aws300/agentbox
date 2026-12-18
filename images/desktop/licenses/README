@@ -1,0 +1,14 @@
+Licences of what sanddesk takes from E2B (https://e2b.dev):
+
+E2B-desktop.LICENSE      github.com/e2b-dev/desktop (the sandbox template), Apache License 2.0.
+                         Adapted from it: the list of packages (Dockerfile),
+                         files/xfce4-desktop.xml, files/noblank.desktop and
+                         files/firefox-policies.json.
+E2B-desktop-sdk.LICENSE  The E2B Desktop SDK, packages/desktop-js and packages/desktop-python of
+                         github.com/e2b-dev/E2B, MIT License. Adapted from it: the commands, the
+                         key table and the stream parameters of /usr/local/bin/sanddesk.
+
+noVNC (E2B's fork) and websockify are in /opt/noVNC with their own licence files
+(/opt/noVNC/LICENSE.txt, /opt/noVNC/docs/LICENSE.*, /opt/noVNC/utils/websockify/COPYING) and
+/opt/noVNC/SOURCE, which names the commits and what was changed. The Debian packages keep their
+licences in /usr/share/doc/<package>/copyright.

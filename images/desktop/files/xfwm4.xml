@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  No compositing: the screen is drawn by the CPU and sent over VNC, where
+  shadows and transparency only cost time. One workspace.
+-->
+<channel name="xfwm4" version="1.0">
+    <property name="general" type="empty">
+        <property name="use_compositing" type="bool" value="false" />
+        <property name="workspace_count" type="int" value="1" />
+    </property>
+</channel>

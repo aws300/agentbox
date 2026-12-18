@@ -1,0 +1,12 @@
+#!/bin/sh
+# `xdotool type` gives a character the keyboard map lacks a borrowed key and
+# takes it back right after the key event; a program that reads the map a
+# moment late then gets nothing, and the character is lost (seen with the
+# E2B Desktop SDK's write() on the last Chinese character). Before a `type`
+# this gives every such character of the text a key that stays, the way
+# `sanddesk write` does for itself.
+if [ "$1" = type ]; then
+  for text; do :; done
+  sanddesk premap -- "$text" >/dev/null 2>&1
+fi
+exec /usr/bin/xdotool "$@"
