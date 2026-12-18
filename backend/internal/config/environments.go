@@ -77,6 +77,10 @@ type RuntimeEnv struct {
 	PassIdentity bool `yaml:"pass_identity"`
 	// Workdir is the working directory of commands. Default "/workspace".
 	Workdir string `yaml:"workdir"`
+	// Desktop true says the image carries a graphical desktop driven with
+	// the sanddesk command (images/desktop). Boxes of the environment then
+	// get the desktop_* tools. Off by default.
+	Desktop bool `yaml:"desktop"`
 }
 
 // BrowserEnv selects the Browser resource.
@@ -159,6 +163,10 @@ func (r *RuntimeEnv) validate(at string) error {
 
 	if r.Daemon == "boxd" && !allowed[r.DaemonPort] {
 		errs = append(errs, fmt.Errorf("%s.daemon_port must be one of allowed_ports", at))
+	}
+
+	if r.Desktop && r.Daemon != "boxd" {
+		errs = append(errs, fmt.Errorf("%s.desktop needs daemon: boxd", at))
 	}
 
 	for _, p := range r.Ports {

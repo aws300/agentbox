@@ -202,7 +202,9 @@ agentbox:
       maintenance_role_arn: ""
 
     # Box and browser environments. The backend, image, network mode and size of a box are
-    # properties of an environment; a request only names one.
+    # properties of an environment; a request only names one. A runtime environment whose
+    # image has a desktop (images/desktop) sets runtime.desktop: true; its boxes then get the
+    # desktop_* tools.
     environments:
       - name: code
         backend: code_interpreter
@@ -576,7 +578,7 @@ playground:
     stateDir: ""
   scenarios:
     # Names of environments in agentbox.config.environments.
-    blenderEnvironment: blender
+    desktopEnvironment: desktop
     codeEnvironment: code
     browserEnvironment: browser
     # The Tool Box: a toolset of agentbox.config.toolsets with the tools `echo` and `add`, and

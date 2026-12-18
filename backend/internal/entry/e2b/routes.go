@@ -121,8 +121,8 @@ var DataPlaneRoutes = []DataPlaneRoute{
 	{"POST /process.Process/{List,SendInput,SendSignal,CloseStdin,Update}", true,
 		"`commands.list`, `send_stdin`, `kill`, `close_stdin`, terminal resize. Needs `box:exec`."},
 	{"POST /process.Process/{Connect,StreamInput}", false,
-		"Answered by the daemon as Connect `unimplemented`: a command cannot be re-attached to, and it ends " +
-			"when the stream that started it does."},
+		"Answered by the daemon as Connect `unimplemented`: a command cannot be re-attached to (see below " +
+			"for how long it runs)."},
 	{"GET /files, POST /files", true,
 		"`files.read`, `files.write` (octet-stream and multipart). Needs `box:files`. Not with `signature`: " +
 			"signed file URLs are 501, because agentbox keeps no token to check one against."},
@@ -195,10 +195,16 @@ func SubsetMarkdown() string {
 	}
 
 	b.WriteString("\nFile paths are confined to the workspace of the box (`/workspace` in the base image): a " +
-		"relative path is taken from it, an absolute path outside it is refused. Every process runs as the one " +
+		"relative path is taken from it, an absolute path outside it is refused. An image may name extra " +
+		"directories (`BOXD_EXTRA_FILE_ROOTS`; the desktop image names `/tmp`) in which a regular file can be " +
+		"read and removed, and nothing else. Every process runs as the one " +
 		"user of the image; the SDK's `user` option is ignored. Set `e2b.envd_version` to `0.5.7` for images " +
-		"built from `images/base` 0.3.0: the SDKs then use what the daemon serves (the `stdin` flag, closing " +
-		"stdin, octet-stream uploads) and nothing newer.\n")
+		"built from `images/base` 0.3.0 or later: the SDKs then use what the daemon serves (the `stdin` flag, " +
+		"closing stdin, octet-stream uploads) and nothing newer.\n\n" +
+		"A command started through this entrance has envd's lifetime (boxd 0.4.0 and later): it runs on when " +
+		"the SDK disconnects from it (a background command), without its output, and ends at the command's " +
+		"`timeout`, by `kill`, or with the sandbox. It cannot be re-attached to. A command on a terminal, and " +
+		"every command with an older image, ends when its call does.\n")
 
 	return b.String()
 }

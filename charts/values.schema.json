@@ -295,6 +295,14 @@
                       "runtime",
                       "browser"
                     ]
+                  },
+                  "runtime": {
+                    "type": "object",
+                    "properties": {
+                      "desktop": {
+                        "type": "boolean"
+                      }
+                    }
                   }
                 }
               }
@@ -804,7 +812,7 @@
         "scenarios": {
           "type": "object",
           "properties": {
-            "blenderEnvironment": {
+            "desktopEnvironment": {
               "type": "string"
             },
             "codeEnvironment": {

@@ -45,6 +45,8 @@ type fakeBackend struct {
 	stopErr error
 	// opHook runs inside an execution or a file operation.
 	opHook func()
+	// command, when set, answers ExecuteCommand instead of the fixed output.
+	command func(req CommandRequest, emit func(Event))
 
 	// vars are the environment variables of the last Start.
 	vars map[string]string
@@ -185,6 +187,16 @@ func (f *fakeBackend) ExecuteCommand(_ context.Context, _ Session, req CommandRe
 	err := f.op()
 	if err != nil {
 		return err
+	}
+
+	f.mu.Lock()
+	command := f.command
+	f.mu.Unlock()
+
+	if command != nil {
+		command(req, emit)
+
+		return nil
 	}
 
 	emit(Event{Stdout: "$ " + req.Command + "\n"})

@@ -71,11 +71,12 @@ agentbox:
                 resource == Environment::"tools")
         when { principal.hasTag("dept") && principal.getTag("dept").contains("engineering") };
 
-        // The playground's Blender scenario.
-        @id("blender")
+        // The playground's desktop scenario. box:port lets the signed-in person open the
+        // desktop's stream ("Open the desktop"); the agent never gets that address.
+        @id("desktop")
         permit (principal, action in [Action::"box:create", Action::"box:stop", Action::"box:exec",
-                                      Action::"box:files"],
-                resource == Environment::"blender");
+                                      Action::"box:files", Action::"box:port"],
+                resource == Environment::"desktop");
     relay:
       kms_key_id: arn:aws:kms:us-west-2:111122223333:key/00000000-0000-0000-0000-000000000000
       # Only during a rotation of kms_key_id (deploy/README.md, "Rotating the relay key").
@@ -115,16 +116,24 @@ agentbox:
           auth: iam
           daemon: command
         max_session_ttl: 8h
-      # The playground's Blender scenario (playground.scenarios.blenderEnvironment).
-      - name: blender
+      # The playground's desktop scenario (playground.scenarios.desktopEnvironment): the image
+      # of images/desktop, a Linux desktop driven with the sanddesk command; its stream is
+      # served on port 8081.
+      - name: desktop
         backend: runtime
         version: "1"
-        description: Blender, headless.
+        description: Linux desktop (Xfce) driven with the sanddesk command. Files in /workspace.
         runtime:
-          arn: arn:aws:bedrock-agentcore:us-west-2:111122223333:runtime/agentbox_blender-ghi789
+          arn: arn:aws:bedrock-agentcore:us-west-2:111122223333:runtime/agentbox_desktop-ghi789
           qualifier: DEFAULT
           auth: iam
-          daemon: command
+          daemon: boxd
+          daemon_port: 8000
+          allowed_ports: [8000, 8081]
+          ports: [8081]
+          workdir: /workspace
+          # The image has a desktop: boxes of this environment get the desktop_* tools.
+          desktop: true
         max_session_ttl: 2h
       # The base image of images/base with its boxd daemon: the target of the E2B layer.
       - name: e2b-base

@@ -42,6 +42,17 @@ type ToolResult struct {
 	// Untrusted marks content that came from outside (a web page, a search
 	// result, a command's output). The MCP entrance labels it.
 	Untrusted bool
+	// Images are pictures the model is to see beside the text, such as a
+	// screenshot of a box's desktop. What a picture shows comes from
+	// outside: a result with images is labelled like untrusted content.
+	Images []Image
+}
+
+// Image is one picture of a tool result.
+type Image struct {
+	// MediaType is the IANA media type, for example "image/png".
+	MediaType string
+	Data      []byte
 }
 
 // ToolProvider is implemented by each capability. Tools returns the tools the

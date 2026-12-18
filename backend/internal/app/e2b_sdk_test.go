@@ -96,63 +96,14 @@ func TestE2BSDK(t *testing.T) { //nolint:paralleltest // one server, shared proc
 	caFile := tlsFront(t, domain, httpAddr)
 
 	run := func(name string, cmd *exec.Cmd) {
-		// The access token is the SDK's API key: agentbox verifies it as
-		// a JWT. It lives five minutes, and so do the sandbox tokens.
-		cmd.Env = append(os.Environ(),
-			"E2B_DOMAIN="+domain,
-			"E2B_API_KEY="+is.userToken(t, base, "alice", "box:use"),
-			"SSL_CERT_FILE="+caFile,
-			"NODE_EXTRA_CA_CERTS="+caFile,
-		)
+		t.Helper()
 
+		var extra []string
 		if oldImage {
-			cmd.Env = append(cmd.Env, "AGENTBOX_E2B_NO_ENVS=1")
+			extra = append(extra, "AGENTBOX_E2B_NO_ENVS=1")
 		}
 
-		var stderr bytes.Buffer
-
-		cmd.Stderr = &stderr
-
-		out, err := cmd.StdoutPipe()
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if err = cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-
-		sc := bufio.NewScanner(out)
-		sc.Buffer(make([]byte, 1<<20), 1<<20)
-
-		for sc.Scan() {
-			var step struct {
-				Step  string `json:"step"`
-				OK    bool   `json:"ok"`
-				Extra bool   `json:"extra"`
-				Error string `json:"error"`
-			}
-
-			line := sc.Text()
-			if json.Unmarshal([]byte(line), &step) != nil || step.Step == "" {
-				t.Logf("%s: %s", name, line)
-
-				continue
-			}
-
-			switch {
-			case step.OK:
-				t.Logf("%s: ok    %s", name, line)
-			case step.Extra:
-				t.Logf("%s: EXTRA FAILED (outside the declared subset) %s", name, line)
-			default:
-				t.Errorf("%s: FAILED %s", name, line)
-			}
-		}
-
-		if err = cmd.Wait(); err != nil {
-			t.Errorf("%s: %v\n%s", name, err, stderr.String())
-		}
+		runE2BScript(t, name, cmd, domain, is.userToken(t, base, "alice", "box:use"), caFile, extra...)
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
@@ -188,8 +139,143 @@ func TestE2BSDK(t *testing.T) { //nolint:paralleltest // one server, shared proc
 	}
 }
 
-// startE2B runs the server with one boxd environment behind the E2B template
-// "base" and returns its base URL and its HTTP address.
+// runE2BScript runs one SDK script and reports its steps. The script is given
+// only what a user gives the SDK: E2B_DOMAIN and, as its API key, an agentbox
+// access token (agentbox verifies it as a JWT; it lives five minutes, and so
+// do the sandbox tokens), plus the certificate authority of the test's TLS
+// front. It prints one JSON object per step; a failed step fails the test
+// unless the script marked it "extra".
+func runE2BScript(t *testing.T, name string, cmd *exec.Cmd, domain, token, caFile string, extra ...string) {
+	t.Helper()
+
+	cmd.Env = append(os.Environ(),
+		"E2B_DOMAIN="+domain,
+		"E2B_API_KEY="+token,
+		"SSL_CERT_FILE="+caFile,
+		"NODE_EXTRA_CA_CERTS="+caFile,
+	)
+	cmd.Env = append(cmd.Env, extra...)
+
+	var stderr bytes.Buffer
+
+	cmd.Stderr = &stderr
+
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	sc := bufio.NewScanner(out)
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+
+	for sc.Scan() {
+		var step struct {
+			Step  string `json:"step"`
+			OK    bool   `json:"ok"`
+			Extra bool   `json:"extra"`
+			Error string `json:"error"`
+		}
+
+		line := sc.Text()
+		if json.Unmarshal([]byte(line), &step) != nil || step.Step == "" {
+			t.Logf("%s: %s", name, line)
+
+			continue
+		}
+
+		switch {
+		case step.OK:
+			t.Logf("%s: ok    %s", name, line)
+		case step.Extra:
+			t.Logf("%s: EXTRA FAILED (outside the declared subset) %s", name, line)
+		default:
+			t.Errorf("%s: FAILED %s", name, line)
+		}
+	}
+
+	if err = cmd.Wait(); err != nil {
+		t.Errorf("%s: %v\n%s", name, err, stderr.String())
+	}
+}
+
+// TestE2BDesktopSDK runs the official, unmodified E2B Desktop SDKs against a
+// real agentbox server and a box of the desktop environment (images/desktop):
+// create (the SDK starts Xvfb and Xfce itself), the mouse and keyboard
+// methods, the screenshot, the stream. It is skipped unless one SDK is named
+//
+//	AGENTBOX_E2B_DESKTOP_PYTHON    a Python interpreter with the package
+//	                               e2b-desktop (pip install e2b-desktop)
+//	AGENTBOX_E2B_DESKTOP_NODE_DIR  a directory with the npm package
+//	                               @e2b/desktop installed, to run
+//	                               testdata/e2b_desktop_sdk.mjs
+//
+// and
+//
+//	AGENTBOX_LIVE=1 AGENTBOX_LIVE_DESKTOP_ARN=...
+//	                               a real Runtime v2 built from images/desktop,
+//	                               allowedPorts 8000 and 8081
+//
+// are set. TLS and the domain are as in TestE2BSDK. The check of the stream's
+// key needs single DES: the openssl command with its legacy provider for
+// Python, `node --openssl-legacy-provider` for JavaScript.
+func TestE2BDesktopSDK(t *testing.T) { //nolint:paralleltest // one server, shared process-wide shutdown hooks
+	python, nodeDir := os.Getenv("AGENTBOX_E2B_DESKTOP_PYTHON"), os.Getenv("AGENTBOX_E2B_DESKTOP_NODE_DIR")
+	if python == "" && nodeDir == "" {
+		t.Skip("set AGENTBOX_E2B_DESKTOP_PYTHON or AGENTBOX_E2B_DESKTOP_NODE_DIR to run the official E2B Desktop SDK")
+	}
+
+	arn := liveSkip(t, "AGENTBOX_LIVE_DESKTOP_ARN")
+
+	domain := os.Getenv("AGENTBOX_E2B_DOMAIN")
+	if domain == "" {
+		domain = "abx.localtest.me"
+	}
+
+	is := newIssuer(t)
+	base, httpAddr := startE2B(t, is, domain, arn)
+	caFile := tlsFront(t, domain, httpAddr)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Minute)
+	defer cancel()
+
+	if python != "" {
+		script, err := filepath.Abs(filepath.Join("testdata", "e2b_desktop_sdk.py"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// -I: the interpreter imports nothing from the working directory.
+		runE2BScript(t, "python", exec.CommandContext(ctx, python, "-I", script),
+			domain, is.userToken(t, base, "alice", "box:use"), caFile)
+	}
+
+	if nodeDir != "" {
+		script, err := os.ReadFile(filepath.Join("testdata", "e2b_desktop_sdk.mjs"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Node resolves the package from the script's own directory.
+		copied := filepath.Join(nodeDir, "agentbox_e2b_desktop_sdk.mjs")
+		if err = os.WriteFile(copied, script, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() { _ = os.Remove(copied) })
+
+		cmd := exec.CommandContext(ctx, "node", "--openssl-legacy-provider", copied)
+		cmd.Dir = nodeDir
+		runE2BScript(t, "node", cmd, domain, is.userToken(t, base, "alice", "box:use"), caFile)
+	}
+}
+
+// startE2B runs the server with one boxd environment behind the E2B templates
+// "base" and "desktop" (the default template of the E2B Desktop SDK) and
+// returns its base URL and its HTTP address.
 func startE2B(t *testing.T, is *issuer, domain, arn string) (string, string) {
 	t.Helper()
 
@@ -224,7 +310,7 @@ aws: {region: %q, credential_mode: ambient}
 environments:%s
 e2b:
   enabled: true
-  templates: {base: tools}
+  templates: {base: tools, desktop: tools}
   envd_version: "0.5.7"
 quotas: {max_boxes: 10}
 `, base, domain, is.URL, is.URL+"/.well-known/openid-configuration", livePolicy, region,

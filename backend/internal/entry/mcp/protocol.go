@@ -131,7 +131,31 @@ type annotationsWire struct {
 type contentWire struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
+	// Data and MimeType are those of an image block: the picture in
+	// base64 and its media type.
+	Data     string `json:"data,omitempty"`
+	MimeType string `json:"mimeType,omitempty"`
 }
+
+// MarshalJSON writes a text block with its text, also when that is empty,
+// and an image block without one.
+func (c contentWire) MarshalJSON() ([]byte, error) {
+	if c.Type == contentImage {
+		return json.Marshal(struct { //nolint:wrapcheck // the encoder's own error
+			Type     string `json:"type"`
+			Data     string `json:"data"`
+			MimeType string `json:"mimeType"`
+		}{c.Type, c.Data, c.MimeType})
+	}
+
+	return json.Marshal(struct { //nolint:wrapcheck // the encoder's own error
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}{c.Type, c.Text})
+}
+
+// contentImage is the type of an image content block.
+const contentImage = "image"
 
 // callResultWire is a tools/call result.
 type callResultWire struct {

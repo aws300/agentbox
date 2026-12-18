@@ -35,8 +35,12 @@ import (
 //     daemon's interactive shell (/shell) and its initialisation (/init) are
 //     not forwarded; a process on a terminal needs box:shell as well.
 //   - The daemon confines file paths to the workspace of the box, exactly as
-//     for agentbox's own file operations; commands see the whole box, as
-//     box:exec always does.
+//     for agentbox's own file operations, plus what the image names as extra
+//     file roots (read and remove a regular file; images/base/README.md);
+//     commands see the whole box, as box:exec always does.
+//   - A command started here runs on when its caller disconnects, as with
+//     envd (the daemon target marks the request; boxd 0.4.0). It still ends
+//     at its timeout, by a signal, or with the box.
 //   - The daemon port is reachable in no other way: not as a port of
 //     box.API.Port, not with a traffic token, not with a ticket or a JWT.
 //   - Neither token travels to the box, and neither is logged.

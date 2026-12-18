@@ -60,6 +60,14 @@ const (
 	// noTerminalHeader forbids the request to start anything on a terminal
 	// (boxd 0.3.0 and later; an older daemon ignores it).
 	noTerminalHeader = "X-Boxd-No-Terminal"
+	// detachHeader gives a process started by the request envd's lifetime:
+	// it runs on when the caller disconnects and ends at the request's
+	// deadline, by a signal or with the box (boxd 0.4.0 and later; an older
+	// daemon ignores it and ends the process with the call). Only a daemon
+	// target carries it, so only the E2B entrance, whose SDKs start a
+	// background command and disconnect from it. agentbox's own commands
+	// still end with their call.
+	detachHeader = "X-Boxd-Detach"
 	// daemonHeaderPrefix is the prefix of the headers that steer the daemon.
 	// Only agentbox sets them: a caller's are dropped.
 	daemonHeaderPrefix = "X-Boxd-"
@@ -246,6 +254,8 @@ func (h *daemonHop) RoundTrip(in *http.Request) (*http.Response, error) {
 	if h.noTerminal {
 		req.Header.Set(noTerminalHeader, "1")
 	}
+
+	req.Header.Set(detachHeader, "1")
 
 	resp, err := h.next.RoundTrip(req)
 	if err != nil {

@@ -38,9 +38,9 @@ import (
 //	AGENTBOX_LIVE_LONG=1        run the command that lasts 150 s.
 //	AGENTBOX_LIVE_IDENTITY=1    the runtime allows the identity header
 //	                            (pass_identity).
-//	AGENTBOX_LIVE_BLENDER_ARN   a runtime built from images/blender,
+//	AGENTBOX_LIVE_DESKTOP_ARN   a runtime built from images/desktop,
 //	                            allowedPorts 8000 and 8081.
-//	AGENTBOX_LIVE_BLENDER_PNG   where to save the rendered image.
+//	AGENTBOX_LIVE_DESKTOP_PNG   where to save the screenshot.
 //
 // AWS credentials are the process's own (credential_mode: ambient). Every box
 // a test creates is stopped when the test ends.
@@ -1183,120 +1183,94 @@ func liveSizes(t *testing.T, b *liveBox) {
 	}
 }
 
-const liveBlenderScript = `
-import bpy, sys, time
+// liveDesktopSteps is what a caller does first with a desktop box: start the
+// stream (which starts the desktop), open the text editor, type into it,
+// press a key combination and take a screenshot.
+const liveDesktopSteps = `sanddesk launch org.xfce.mousepad && sanddesk wait 2000 &&
+sanddesk write "Hello from agentbox 你好" && sanddesk press ctrl a &&
+sanddesk get-application-windows mousepad && sanddesk screenshot --out /workspace/desktop.png`
 
-out = sys.argv[sys.argv.index("--") + 1]
-bpy.ops.wm.read_factory_settings(use_empty=True)
-scene = bpy.context.scene
-
-bpy.ops.mesh.primitive_plane_add(size=20)
-bpy.ops.mesh.primitive_monkey_add(location=(0, 0, 1))
-monkey = bpy.context.object
-bpy.ops.object.shade_smooth()
-mat = bpy.data.materials.new("orange")
-mat.diffuse_color = (0.9, 0.35, 0.05, 1)
-mat.use_nodes = True
-bsdf = mat.node_tree.nodes.get("Principled BSDF")
-if bsdf:
-    bsdf.inputs["Base Color"].default_value = (0.9, 0.35, 0.05, 1)
-monkey.data.materials.append(mat)
-
-bpy.ops.object.light_add(type="AREA", location=(3, -3, 5))
-bpy.context.object.data.energy = 800
-bpy.context.object.data.size = 4
-bpy.ops.object.camera_add(location=(4.6, -4.6, 3.4))
-scene.camera = bpy.context.object
-target = bpy.data.objects.new("target", None)
-target.location = (0, 0, 0.9)
-scene.collection.objects.link(target)
-aim = scene.camera.constraints.new("TRACK_TO")
-aim.target = target
-aim.track_axis = "TRACK_NEGATIVE_Z"
-aim.up_axis = "UP_Y"
-
-world = bpy.data.worlds.new("world")
-world.color = (0.05, 0.07, 0.1)
-scene.world = world
-
-scene.render.engine = "CYCLES"
-scene.cycles.device = "CPU"
-scene.cycles.samples = 16
-scene.cycles.use_denoising = False
-scene.render.resolution_x = 640
-scene.render.resolution_y = 360
-scene.render.resolution_percentage = 100
-scene.render.image_settings.file_format = "PNG"
-scene.render.filepath = out
-
-begin = time.time()
-bpy.ops.render.render(write_still=True)
-print("RENDER_SECONDS=%.2f THREADS=%d" % (time.time() - begin, scene.render.threads))
-`
-
-// TestLiveBlender renders an image with Blender in a box of the Blender
-// environment and reads it back as a binary file.
-func TestLiveBlender(t *testing.T) { //nolint:paralleltest // one server, shared process-wide shutdown hooks
-	arn := liveSkip(t, "AGENTBOX_LIVE_BLENDER_ARN")
+// TestLiveDesktop drives the desktop of a box of the desktop environment
+// (images/desktop) with the sanddesk command, reads the screenshot back as a
+// binary file and loads the stream page through the box's port.
+func TestLiveDesktop(t *testing.T) { //nolint:paralleltest // one server, shared process-wide shutdown hooks
+	arn := liveSkip(t, "AGENTBOX_LIVE_DESKTOP_ARN")
 	is := newIssuer(t)
-	base := startLive(t, is, liveRuntimeEnv("blender", arn, "boxd", false))
+	base := startLive(t, is, liveRuntimeEnv("desktop", arn, "boxd", false))
 
 	alice := is.token(t, base, "alice", "box:use")
-	b := createLiveBox(t, base, alice, "blender", fmt.Sprintf("render-%d", time.Now().Unix()))
+	b := createLiveBox(t, base, alice, "desktop", fmt.Sprintf("desktop-%d", time.Now().Unix()))
 
-	begin := time.Now()
-	version := b.mustExec(`blender --version | head -1`)
-	t.Logf("MEASURE first blender start: %s: %s", time.Since(begin).Round(time.Millisecond), strings.TrimSpace(version))
 	t.Logf("box: %s", strings.TrimSpace(b.mustExec(`echo "cpus=$(nproc) mem_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo)"`)))
 
-	if w := b.write("scene.py", []byte(liveBlenderScript)); w.status != http.StatusOK {
-		t.Fatalf("write the script: status %d: %s", w.status, w.body)
+	begin := time.Now()
+
+	r := b.exec(`sanddesk stream start`, 3*time.Minute)
+	if !r.exited || r.exit != 0 || !strings.Contains(r.stdout, `"port":8081`) {
+		t.Fatalf("stream start: status %d exit %d %q: %s", r.status, r.exit, r.exitErr, r.raw)
 	}
 
-	for i := range 2 {
-		begin = time.Now()
+	t.Logf("MEASURE first sanddesk stream start (desktop and stream): %s: %s",
+		time.Since(begin).Round(time.Millisecond), strings.TrimSpace(r.stdout))
 
-		r := b.exec(`blender -b --factory-startup -P scene.py -- /workspace/out.png 2>&1 | tail -15`, 10*time.Minute)
-		if !r.exited || r.exit != 0 || !strings.Contains(r.stdout, "RENDER_SECONDS=") {
-			t.Fatalf("render: status %d exit %d %q: %s", r.status, r.exit, r.exitErr, r.raw)
-		}
+	begin = time.Now()
 
-		line := r.stdout[strings.Index(r.stdout, "RENDER_SECONDS="):]
-		t.Logf("MEASURE render %d (640x360, Cycles CPU, 16 samples): command %s, %s", i+1,
-			time.Since(begin).Round(time.Millisecond), strings.TrimSpace(line))
+	r = b.exec(liveDesktopSteps, 3*time.Minute)
+	if !r.exited || r.exit != 0 || strings.Contains(r.stdout, `"error"`) {
+		t.Fatalf("desktop steps: status %d exit %d %q: %s", r.status, r.exit, r.exitErr, r.raw)
 	}
 
-	data, r := b.read("out.png")
-	if r.status != http.StatusOK {
-		t.Fatalf("read the image: status %d: %.300s", r.status, r.body)
+	t.Logf("MEASURE launch, write, press, screenshot: %s", time.Since(begin).Round(time.Millisecond))
+
+	data, rd := b.read("desktop.png")
+	if rd.status != http.StatusOK {
+		t.Fatalf("read the screenshot: status %d: %.300s", rd.status, rd.body)
 	}
 
 	img, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
-		t.Fatalf("the rendered file is not a PNG image: %v", err)
+		t.Fatalf("the screenshot is not a PNG image: %v", err)
 	}
 
-	if size := img.Bounds().Size(); size.X != 640 || size.Y != 360 {
-		t.Errorf("image size %v", size)
+	if size := img.Bounds().Size(); size.X != 1280 || size.Y != 800 {
+		t.Errorf("screenshot size %v", size)
 	}
 
-	// Not one flat colour.
+	// Not one flat colour: the panel, the editor's window and the backdrop.
 	seen := map[string]bool{}
 
-	for y := 0; y < 360; y += 12 {
-		for x := 0; x < 640; x += 16 {
+	for y := 0; y < 800; y += 16 {
+		for x := 0; x < 1280; x += 16 {
 			r, g, bl, _ := img.At(x, y).RGBA()
 			seen[fmt.Sprintf("%d-%d-%d", r>>12, g>>12, bl>>12)] = true
 		}
 	}
 
-	if len(seen) < 8 {
-		t.Errorf("the image has only %d distinct colours", len(seen))
+	if len(seen) < 4 {
+		t.Errorf("the screenshot has only %d distinct colours", len(seen))
 	}
 
-	t.Logf("image: %d bytes, %d distinct colours sampled", len(data), len(seen))
+	t.Logf("screenshot: %d bytes, %d distinct colours sampled", len(data), len(seen))
 
-	if path := os.Getenv("AGENTBOX_LIVE_BLENDER_PNG"); path != "" {
+	// The stream page, as a caller with a token loads it. The box adds no
+	// frame policy of its own.
+	resp, err := b.portRequest(http.MethodGet, "/vnc.html?autoconnect=true&resize=scale&view_only=true", alice, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	page, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK || !bytes.Contains(page, []byte("noVNC")) {
+		t.Errorf("the stream page: status %d: %.200s", resp.StatusCode, page)
+	}
+
+	if resp.Header.Get("X-Frame-Options") != "" {
+		t.Errorf("the stream page has X-Frame-Options %q", resp.Header.Get("X-Frame-Options"))
+	}
+
+	if path := os.Getenv("AGENTBOX_LIVE_DESKTOP_PNG"); path != "" {
 		err = os.WriteFile(path, data, 0o644) //nolint:gosec // an image for a person to look at
 		if err != nil {
 			t.Error(err)

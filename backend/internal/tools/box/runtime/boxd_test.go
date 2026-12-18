@@ -875,6 +875,7 @@ func TestDaemonTarget(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer caller-token")
 	req.Header.Set("x-boxd-session", "forged")
 	req.Header.Set("X-Boxd-Anything", "forged")
+	req.Header.Set("x-boxd-detach", "forged")
 
 	resp, err := pt.Transport.RoundTrip(req)
 	if err != nil || resp.StatusCode != http.StatusNoContent {
@@ -889,6 +890,7 @@ func TestDaemonTarget(t *testing.T) {
 	if got.Host != "8000--sess-0a1b2c.runtime.example.test" ||
 		got.Header.Get(sessionHeader) != s.Record.Downstream[keySessionID] ||
 		got.Header.Get(noTerminalHeader) != "1" || got.Header.Get("X-Boxd-Anything") != "" ||
+		got.Header.Get(detachHeader) != "1" ||
 		strings.Contains(got.Header.Get("Authorization"), "caller-token") {
 		t.Fatalf("request as the daemon saw it: %+v", got)
 	}

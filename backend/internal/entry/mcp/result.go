@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -157,6 +158,22 @@ func buildResult(res *core.ToolResult) (*callResultWire, error) {
 	}
 
 	out.Content = []contentWire{{Type: "text", Text: text}}
+
+	for _, img := range res.Images {
+		if !strings.HasPrefix(img.MediaType, "image/") || len(img.Data) == 0 {
+			return nil, errors.New("tool returned an image without a media type or without data")
+		}
+
+		out.Content = append(out.Content, contentWire{
+			Type: contentImage, Data: base64.StdEncoding.EncodeToString(img.Data), MimeType: img.MediaType,
+		})
+	}
+
+	if len(res.Images) > 0 {
+		// A picture cannot be wrapped the way text is: the label is the
+		// only mark that what it shows is outside data.
+		out.Meta = map[string]any{metaUntrusted: true}
+	}
 
 	if res.Structured == nil {
 		return out, nil

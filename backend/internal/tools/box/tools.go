@@ -84,9 +84,10 @@ func (s *Service) Tools(ctx context.Context, p *core.Principal, bind core.Bindin
 
 	// Unbound: a tool is listed when at least one environment permits it.
 	var (
-		create []*config.Environment
-		caps   Capabilities
-		may    = map[core.Action]bool{}
+		create  []*config.Environment
+		caps    Capabilities
+		may     = map[core.Action]bool{}
+		desktop bool
 	)
 
 	for i := range s.cfg.Environments {
@@ -113,6 +114,7 @@ func (s *Service) Tools(ctx context.Context, p *core.Principal, bind core.Bindin
 			case core.ActionBoxExec:
 				caps.ExecuteCode = caps.ExecuteCode || c.ExecuteCode
 				caps.ExecuteCommand = caps.ExecuteCommand || c.ExecuteCommand
+				desktop = desktop || (c.ExecuteCommand && hasDesktop(env))
 			case core.ActionBoxFiles:
 				caps.Files = caps.Files || c.Files
 			}
@@ -124,7 +126,7 @@ func (s *Service) Tools(ctx context.Context, p *core.Principal, bind core.Bindin
 		tools = append(tools, s.createTool(create))
 	}
 
-	return append(tools, s.boxTools("", may, caps)...)
+	return append(tools, s.boxTools("", may, caps, desktop)...)
 }
 
 // boundTools are the tools of /mcp/boxes/{box_id}: no box selection, no
@@ -147,7 +149,7 @@ func (s *Service) boundTools(ctx context.Context, p *core.Principal, boxID strin
 		may[a] = s.authz.Allowed(ctx, p, a, res)
 	}
 
-	return s.boxTools(rec.ID, may, be.Capabilities(env))
+	return s.boxTools(rec.ID, may, be.Capabilities(env), hasDesktop(env))
 }
 
 // schema builds a JSON Schema object. On an unbound endpoint it gets the
@@ -256,8 +258,9 @@ func boxSummary(b *Box) map[string]any {
 }
 
 // boxTools are the tools that act on one box. bound is the box of a bound
-// endpoint, or "" when the box comes from the box_id argument.
-func (s *Service) boxTools(bound string, may map[core.Action]bool, caps Capabilities) []core.Tool {
+// endpoint, or "" when the box comes from the box_id argument. desktop says
+// that the box's environment (unbound: one the caller may use) has a desktop.
+func (s *Service) boxTools(bound string, may map[core.Action]bool, caps Capabilities, desktop bool) []core.Tool {
 	b := toolBuilder{svc: s, bound: bound}
 
 	var tools []core.Tool
@@ -276,6 +279,10 @@ func (s *Service) boxTools(bound string, may map[core.Action]bool, caps Capabili
 
 	if may[core.ActionBoxFiles] && caps.Files {
 		tools = append(tools, b.writeFiles(), b.readFiles(), b.listFiles(), b.removeFiles())
+	}
+
+	if may[core.ActionBoxExec] && caps.ExecuteCommand && desktop {
+		tools = append(tools, b.desktopTools()...)
 	}
 
 	return tools
