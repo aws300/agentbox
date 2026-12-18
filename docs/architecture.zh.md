@@ -386,6 +386,7 @@ IAM 侧的信任策略大致如下：
 | 资源 | 2 vCPU / 8 GB，10 GB 磁盘 | 默认 2 vCPU / 8 GB，最高 8 vCPU / 32 GB |
 | 带状态的代码执行 | 有（Python、JS/TS） | 无 |
 | 命令执行 | 有 | 有，单条最长 3600 秒 |
+| 命令的标准输入 | 无 | 有，要镜像里有 `boxd`（`BoxService.ExecuteCommandStream`） |
 | 交互终端 | 无 | 有，每次连接最长 1 小时，每个 Runtime 同时最多 10 个 |
 | 文件读写 | 有 | 有，靠镜像里的守护进程 |
 | 访问箱内端口 | 无 | 有，经会话端点。最多 5 组，端口在 8000 到 12000 之间 |
@@ -403,7 +404,10 @@ IAM 侧的信任策略大致如下：
 - **箱内端口对外的地址**由 agentbox 代理给出，放在独立于主域名的沙箱域名下，因为端口返回的是不可信的网页内容。默认必须带令牌访问。主机名有两种形式：`<端口>-<箱子ID>.<沙箱域名>`（配置项 `server.sandbox_domain`，推荐，沙箱域名应是独立的注册域），或 `<端口>-<箱子ID><后缀>`（配置项 `server.sandbox_suffix`，例如 `-abx.example.com`）。后缀形式只占一级标签，可以复用上级域名已有的通配证书，代价是箱内内容与上级域名下的其他站点同站，会收到 `Domain=<上级域名>` 的 cookie。E2B 兼容层只能用第一种形式。
 - **端口被别的页面嵌入**默认不允许：别的来源发起的 iframe 导航和其他跨来源请求一样被拒绝。配置项 `server.sandbox_frame_ancestors` 列出可以嵌入端口的来源（只写来源，如 `https://console.example.com`，不能有路径和通配符），用于把箱子里的桌面或预览嵌进自己页面的应用。请求本身证明不了是谁在嵌它，所以规则交给浏览器执行：配置后放行 iframe 导航，并在端口的每个响应上加 `Content-Security-Policy: frame-ancestors <这些来源>`，其他页面嵌入时浏览器拒绝渲染。这一条和应用自己的策略并列，多条策略取交集，应用只能收紧不能放宽；应用的 `X-Frame-Options` 被去掉。别的来源发起的 fetch、图片、表单和 WebSocket 仍然拒绝。会话 cookie 是 `SameSite=Lax`，嵌入页必须和沙箱主机同站（后缀形式、同一上级域名），iframe 里才有会话。
 - **箱子里默认没有任何令牌。** 需要让箱内程序知道调用者是谁的环境，要显式开启。开启后 agentbox 通过 Runtime 的自定义请求头，把一个受众为该 Runtime 的转签令牌传给守护进程。
-- **交互终端**经 agentbox 的 WebSocket 代理暴露，做法与 CDP 相同（§6.2）。终端走 envd 时，不受 AWS 终端接口“每个 Runtime 10 个”的限制。
+- **交互终端**是接口 `BoxService.Shell`，一条双向流：第一条消息带箱子 ID 和窗口大小，之后是输入和改大小；返回输出，最后是退出。它和其他接口一样验证令牌、判定授权、记审计和指标。终端走 envd，不受 AWS 终端接口“每个 Runtime 10 个”的限制。
+- **带标准输入的命令**是 `BoxService.ExecuteCommandStream`：第一条消息是命令，之后是输入、关闭输入、信号（TERM 或 KILL）。只有带 `boxd` 的环境支持（能力 `stdin`）。其他环境返回 `failed_precondition`，消息以 `stdin_not_supported` 开头，调用方改用 `ExecuteCommand`。
+- **两条双向流的传输**：gRPC，或 Connect over WebSocket（Connect RFC 008，每次调用一条 WebSocket，地址就是接口路径）。浏览器和只有 HTTP/1.1 的链路用后者。令牌放在第一条消息里，不在握手请求和地址里。别的站点的页面发起的握手被拒绝，除非来源列在 `apis.webSocket.allowedOrigins`。
+- **流的三个限制**：一条流最长 1 小时（`max_stream_age`）；打开后 10 秒内要发第一条消息（`first_message_timeout`）；对端 30 秒读不走一条消息就结束这次调用（`slow_reader`），发送队列最多 32 条。读得慢的客户端因此占不住内存和协程。
 
 **具名箱子的创建、重试和回收**
 
@@ -548,7 +552,8 @@ Web Search 也可以作为 Gateway 的连接器接入。第一版直接调 API�
 | MCP | `POST /mcp`、`/mcp/boxes/{box_id}`、`/mcp/toolsets/{name}` | 给 agent 用的工具 |
 | HTTP | `agentbox.v1.*`（Protobuf + ConnectRPC） | 给后端、SDK、前端用 |
 | A2A | `/a2a/agents/{name}` | 调用托管 agent |
-| WebSocket | `/v1/browsers/{id}/cdp`、`/v1/boxes/{id}/shell` | CDP 和交互终端 |
+| WebSocket | `/v1/browsers/{id}/cdp` | CDP |
+| Connect over WebSocket | `/agentbox.v1.BoxService/Shell`、`/agentbox.v1.BoxService/ExecuteCommandStream` | 交互终端、带标准输入的命令。也可以用 gRPC 调用 |
 | 人使用的查看页 | `/view/{ref}` | 打开后由用户确认。签名地址经 §6.2 的内部兑换接口取得 |
 | 元数据 | `/.well-known/oauth-protected-resource` | 告诉客户端去哪个授权服务器取令牌 |
 | 转签公钥 | `/relay/.well-known/openid-configuration`、`/relay/jwks.json` | 只给 AWS 验签用 |
@@ -650,7 +655,7 @@ message LiveViewResponse {
 | CDP 直连地址 | 无 | 几分钟内可完全控制这个浏览器 | 默认关闭 |
 | Live View 预签名地址 | 地址本身 | 持有人可在有效期内连接并控制浏览器 | 默认 60 秒，仅交付人使用的查看组件 |
 | 查看页链接 | 查看请求引用、本人访问令牌、受信查看页后端 | 仅凭链接无法取得浏览器控制权 | 引用有效 5 分钟，本人确认后单次兑换（§6.2） |
-| 终端 WebSocket | 访问令牌或一次性票据 | 同 CDP 代理 | 同 CDP 代理 |
+| 终端和带输入的命令（双向流） | 访问令牌，放在第一条消息里 | 同 MCP、HTTP | 同 MCP、HTTP。没有一次性票据；跨站页面的握手被拒绝 |
 | 箱内端口地址 | 流量令牌 | 可访问这个箱子里该端口上的服务 | 独立域名；默认必须带令牌；只开放环境声明的端口 |
 | E2B 兼容层的每沙箱令牌 | 无，令牌本身就是凭证 | 在沙箱存活期间可执行命令、读写文件 | 绑定到单个沙箱；可撤销；可按签发方关闭兼容层 |
 | 转签公钥和发现文档 | 公开 | 无 | 只有公钥 |
@@ -715,7 +720,7 @@ agentbox/
 │       ├── core/      各包共用的约定：主体、授权、存储、转签、错误
 │       ├── identity/、authz/、audit/、relay/、awscreds/、state/
 │       ├── tools/     每项能力一个目录：box（含 codeinterpreter、runtime 两个后端）、browser、search、toolset、agent
-│       ├── entry/     不由 protos 生成的入口：mcp、a2a、shell、ports、e2b
+│       ├── entry/     不由 protos 生成的入口：mcp、a2a、ports、e2b
 │       └── app/       总装
 ├── viewer/            查看页：独立的后端、前端和 protos，唯一带登录的组件
 ├── images/base/       自定义环境的基础镜像和 boxd
@@ -816,6 +821,7 @@ agentbox/
 23. JWT 入站的 Harness 可以用 Go SDK 调用：选匿名认证方案，再用中间件带上转签令牌。**已对真实 Harness 实测通过（2026-12-16）**：流式返回文本，第二轮能记得第一轮，同一对话的并发轮次返回 409。错误的令牌返回 403 而不是 401。`allowedTools: []` 确实表示没有工具。Harness 会自带一个托管 Memory 资源。A2A 用官方 `a2a-sdk` 1.4.1 客户端对线上跑通了卡片、发消息、流式、查任务和取消任务，协议不用改。
 24. 查看页要拿到受众为 agentbox、主体类别为本人的访问令牌。实现是在授权请求里带 `resource`（RFC 8707）。目标授权服务器是否为同一签发方、分区和主体签出这样的令牌，需实测确认。
 25. **已实测（2026-12-16）**：JWT 入站的 Runtime 拒绝回收角色的 SigV4 `StopRuntimeSession`（Authorization method mismatch）。回收任务对这类箱子不再发无用的调用，记录保持 `stopping` 直到核销。原始问题：Runtime v2 的 JWT 入站环境里，后台回收没有主体可以签转签令牌，只能用回收角色的 SigV4，这条路径是否可用。
+26. 终端和带输入的命令改成 Connect over WebSocket 之后（2026-12-17）**没有在真实部署上测过**。本机测过：真实的服务进程加本地 `boxd`，Go 客户端和三个 SDK 都通。没测的有三项：网关是否把这两个接口的握手请求（带 `Upgrade: websocket`）送到 HTTP/1.1 端口，同路径的 gRPC 和 Connect 请求是否仍走 h2c 端口；网关的空闲超时会不会切断安静的终端（服务端每 30 秒发一次 ping）；真实 Runtime v2 上的 `boxd`。
 
 ---
 
@@ -880,9 +886,13 @@ agentbox/
 | 查看页用宿主已有的登录 | 查看页自带 OIDC 登录，只接受经页面登录建立的会话，拒绝直接带来的 Bearer 令牌 | 否则 agent 可以拿用户令牌自己确认 |
 | 资源记录按分区分槽 | 资源记录、名字索引和配额计数在同一个哈希槽 | 查询只带归属键，定位不到配额键所在的槽 |
 | E2B 子集支持签名文件 URL | 返回 501 | SDK 用 envd 令牌签名，agentbox 不保留这个令牌 |
+| 终端是手写的 WebSocket 路由 `/v1/boxes/{id}/shell`，可用一次性票据 | 终端是接口 `BoxService.Shell`，走 Connect over WebSocket 或 gRPC。旧路由和终端票据已删除，`CreateBoxTicket` 只发端口票据 | 和其他接口共用认证、授权、审计、指标和排空；令牌在第一条消息里，不需要票据 |
 
 **已知缺口**
 
+- WebSocket 上的调用，访问日志只有握手那一行（状态 101），看不到调用的结果码。结果在审计和指标里。
+- 终端退出时不返回退出码：`boxd` 的终端接口不传。
+- 终端结束时的排空靠 common-go 的 `WithDrainStreams`，agentbox 没有单独测。
 - Gateway Policy 的拒绝在 agentbox 审计里被记成成功，因为它以 HTTP 200 加 JSON-RPC 错误返回。
 - 结束 Harness 对话时停止下游会话已实测（2026-12-17），但只看到接口成功和后续 404，没有在 AWS 侧列出会话确认。
 - JWT 入站的 Runtime 箱子被回收时停不了下游会话（§12 第 25 项），靠 Runtime 自己的空闲超时结束。

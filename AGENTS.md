@@ -27,7 +27,7 @@ the design, and the known gaps).
 | `backend/internal/core` | The contracts every package is written against. Capabilities depend on it and on `internal/config`, never on each other |
 | `backend/internal/{identity,authz,audit,relay,awscreds,state}` | Token verification, scope table and Cedar, audit, KMS re-signing, per-principal AWS sessions, the Redis and memory stores |
 | `backend/internal/tools/{box,browser,search,toolset,agent}` | One directory per capability. `box/codeinterpreter` and `box/runtime` are the two box backends |
-| `backend/internal/entry/{mcp,a2a,shell,ports,e2b}` | One directory per entrance that is not generated from the protos |
+| `backend/internal/entry/{mcp,a2a,ports,e2b}` | One directory per entrance that is not generated from the protos |
 | `backend/configs/` | `config.yaml` (listeners, Redis), `agentbox.yaml` (issuers, policy, environments, quotas), `policies/*.cedar` |
 | `viewer/` | The view page: its own backend, frontend and protos. A sign-in of its own |
 | `playground/` | The demo app: a SolidJS page and a Python backend running a Claude Agent SDK agent that works through agentbox for the signed-in user. The only Python in the repository, because that SDK has no Go version |

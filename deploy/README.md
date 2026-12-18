@@ -305,7 +305,11 @@ Components: `backend`, `viewer-backend`, `viewer-frontend`, `playground-backend`
 CDP, the shell, MCP, A2A and Connect server streams are long-lived. With `global.envoyGateway: true`
 the chart attaches Envoy Gateway `BackendTrafficPolicy` resources that remove the request timeout
 on those routes and close idle connections after `agentbox.routes.streamIdleTimeout`. WebSocket
-routes use a Service port declared as HTTP/1.1, so the upgrade is forwarded as is. With another
+routes use a Service port declared as HTTP/1.1, so the upgrade is forwarded as is. The two
+bidirectional calls of `BoxService` (`Shell`, `ExecuteCommandStream`) are on that port only when the
+request is a WebSocket handshake (the route matches the exact path and `Upgrade: websocket`); as
+gRPC or Connect over HTTP/2 they stay on the h2c port. Other web origins that may open them are
+listed in `agentbox.backend.serverConfig.apis.webSocket.allowedOrigins`. With another
 Gateway API implementation set `global.envoyGateway: false` and configure equivalent timeouts
 there. The longest-lived browser automation stream AgentCore allows is still unverified
 (architecture §12 item 7).

@@ -99,7 +99,7 @@ The full design, with the reasoning behind each decision, is in
 | `backend/internal/tools/search` | Web search |
 | `backend/internal/tools/toolset` | Proxy to AgentCore Gateway |
 | `backend/internal/tools/agent` | Managed agents on AgentCore Harness |
-| `backend/internal/entry` | Entrances: `mcp/`, `a2a/`, `shell/`, `ports/`, `e2b/` |
+| `backend/internal/entry` | Entrances: `mcp/`, `a2a/`, `ports/`, `e2b/` |
 | [`viewer/`](viewer) | The view page: a separate small app where a signed-in user confirms and watches a browser |
 | [`playground/`](playground) | A demo app: chat with a Claude Agent SDK agent that works through agentbox on your behalf. Every capability is a Box: Code Interpreter, Search, Browser, Tool, Sub Agent, Custom Docker Image (a Linux desktop), and all together |
 | [`images/base/`](images/base) | Base image and `boxd` daemon for custom Runtime v2 environments |
@@ -173,7 +173,7 @@ versions under `server.mcp.protocol_versions` for clients that need them.
 |---|---|
 | A2A | `/a2a/agents/{name}` (agent card, `message/send`, `message/stream`, `tasks/get`) |
 | CDP proxy | `wss://<host>/v1/browsers/{browser_id}/cdp` |
-| Interactive shell | `wss://<host>/v1/boxes/{box_id}/shell` (Runtime v2 with `boxd`) |
+| Interactive shell, command with stdin | `agentbox.v1.BoxService/Shell` and `/ExecuteCommandStream`: bidirectional calls over gRPC or Connect over WebSocket (`wss://<host>/agentbox.v1.BoxService/Shell`, subprotocol `connectrpc.1+json` or `+proto`, the token in the first message). Runtime v2 with `boxd` |
 | Port inside a box | `https://<port>-<box id>.<sandbox domain>` |
 | View page | `https://<viewer host>/view/{ref}` |
 | Protected resource metadata (RFC 9728) | `/.well-known/oauth-protected-resource` |
@@ -238,6 +238,7 @@ Design facts about AgentCore were checked against the AWS documentation saved in
 | `code` box: named create, retry, quota, stop, isolation, MCP, REST | Yes | Yes |
 | KMS re-signing, STS web identity with session tags and source identity | Yes | Yes, confirmed in CloudTrail |
 | Runtime v2 boxes, `boxd`, shell and port proxies | Yes | Yes |
+| `BoxService.Shell` and `ExecuteCommandStream` over Connect WebSocket (2026-12-17) | Yes, and end to end through the real server into a local `boxd`, with the Go client and the three SDKs | No: not deployed, the Gateway route for the handshakes and a real Runtime v2 are untested |
 | Desktop image (`images/desktop`): `sanddesk`, the stream through a box port, the `desktop_*` MCP tools | Yes | Yes; the stream page in a headless browser against a local container only |
 | Browser, CDP proxy, Live View over DCV, human takeover, profiles | Yes | Yes |
 | Lifecycle: the reaper stopping idle boxes and browsers | Yes | Yes: an idle Code Interpreter session and an idle browser session were stopped, the quota released, both `TERMINATED` in AWS |

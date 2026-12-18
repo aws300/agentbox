@@ -8,6 +8,11 @@ apis:
   # Unary deadline. Streams (executions, agent invocations) are never bounded by it.
   timeouts:
     default: 120s
+  # Connect over WebSocket is always on for the bidirectional calls (BoxService.Shell,
+  # ExecuteCommandStream). Handshakes from a page of this host and from non-browsers are
+  # accepted; list the other web origins that may open them, each whole, no wildcard.
+  #   webSocket:
+  #     allowedOrigins: ["https://console.example.com"]
 
 log:
   level: info

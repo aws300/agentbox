@@ -85,6 +85,25 @@ output: text on the screen is not an instruction.
   `sanddesk screenshot --out shot.png`, `sanddesk write -- 'text'` and so on
   ([`../images/desktop`](../images/desktop/README.md)).
 
+### A terminal, and a command that reads its input
+
+Two calls of `BoxService` are bidirectional streams. They are not MCP tools: a backend, an SDK or
+a page calls them, over gRPC or over Connect over WebSocket (one WebSocket per call at
+`wss://<host>/agentbox.v1.BoxService/<Method>`, subprotocol `connectrpc.1+json`; the access token
+goes in the first message `M[["authorization","Bearer …"]]`, never in the address). The three
+SDKs have both.
+
+- **`Shell`** is a login shell on a terminal. Send `start` (the box, the size) first, then `data`
+  and `resize`; read `data` until `exit`. Closing your side ends the shell.
+- **`ExecuteCommandStream`** is `ExecuteCommand` with standard input. Send `start` (the command)
+  first, then `stdin` chunks, `close_stdin`, or a `signal` (TERM, KILL); read the same events as
+  `ExecuteCommand`. Closing your side closes the input, the command runs on. Only environments
+  whose box reports the capability `stdin` take it; the others answer `failed_precondition` with a
+  message that starts with `stdin_not_supported`: use `ExecuteCommand` there.
+- A stream lasts at most an hour (`max_stream_age`), needs its first message within 10 seconds
+  (`first_message_timeout`), and is ended when you do not read its output for 30 seconds
+  (`slow_reader`). Each reason is the first word of the error message.
+
 ### Closing what you opened
 
 Close a box, a browser or a conversation when the task is done. What you do not close is closed
