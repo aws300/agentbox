@@ -16,8 +16,8 @@ a real model on Amazon Bedrock, prints what happens and saves the artifacts.
     SMOKE_OUT           where artifacts are written (default /tmp/agentbox-playground-smoke)
     SMOKE_PROMPT_<ID>   a message to use instead of the scenario's first starter prompt,
                         e.g. SMOKE_PROMPT_CUSTOM_IMAGE_BOX
-    BLENDER_ENVIRONMENT, CODE_ENVIRONMENT, BROWSER_ENVIRONMENT
-                        environment names in that agentbox (default blender, code, browser)
+    DESKTOP_ENVIRONMENT, CODE_ENVIRONMENT, BROWSER_ENVIRONMENT
+                        environment names in that agentbox (default desktop, code, browser)
     TOOLSET, TOOLSET_TARGET, MANAGED_AGENT
                         the toolset, its gateway target and the managed agent in that agentbox
                         (default: the config defaults)
@@ -50,7 +50,7 @@ OWNER = "smoke"
 # `Scenario.box` -> the environment in that agentbox and the kind of box it is.
 BOXES = {
     "code": (os.environ.get("CODE_ENVIRONMENT", "code"), CODE_INTERPRETER),
-    "blender": (os.environ.get("BLENDER_ENVIRONMENT", "blender"), CUSTOM_IMAGE),
+    "desktop": (os.environ.get("DESKTOP_ENVIRONMENT", "desktop"), CUSTOM_IMAGE),
 }
 
 

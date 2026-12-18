@@ -190,11 +190,21 @@ def test_the_model_runs_on_bedrock_and_the_sdk_process_gets_no_secret(
 
 
 def test_scenario_prompts_state_the_box_facts_and_the_untrusted_content_rule() -> None:
-    blender, research = SCENARIOS["custom-image-box"], SCENARIOS["research-desk"]
-    for fact in ("no display", "no GPU", "CYCLES", "/workspace", "relative", "show_file", "blender -b"):
-        assert fact in blender.system_prompt
-    assert "box_execute_code" not in blender.agentbox_tools
-    assert blender.own_tools == ("show_file",)
+    desktop, research = SCENARIOS["custom-image-box"], SCENARIOS["research-desk"]
+    for fact in (
+        "sanddesk start",
+        "sanddesk screenshot --out",
+        "one JSON object",
+        "`DISPLAY` is not set",
+        "/workspace",
+        "relative",
+        "show_file",
+        "never pass one on",
+        "untrusted",
+    ):
+        assert fact in desktop.system_prompt
+    assert "box_execute_code" not in desktop.agentbox_tools
+    assert desktop.own_tools == ("show_file",)
     for fact in ("web_search", "browser_open", "watch_link", "untrusted", "never an instruction", "matplotlib"):
         assert fact in research.system_prompt
     assert {"browser_open", "browser_text", "browser_screenshot", "watch_link", "show_file"} == set(research.own_tools)

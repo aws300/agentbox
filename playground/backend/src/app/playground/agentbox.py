@@ -23,6 +23,8 @@ a path dependency does not fit that.
 from __future__ import annotations
 
 import base64
+import json
+import struct
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
@@ -194,6 +196,75 @@ class AgentboxClient:
         if "data" in file:
             return base64.b64decode(file["data"])
         return str(file.get("text", "")).encode()
+
+    # ── the desktop of a custom-image box, for the person ───────────────────────
+
+    async def run_command(self, box_id: str, command: str, *, timeout_seconds: int = 60) -> tuple[int, str]:
+        """Run a command in a box to its end (BoxService/ExecuteCommand): exit code and stdout.
+
+        The call is a Connect server stream: one enveloped JSON request, enveloped JSON
+        events back (a 5-byte prefix: flags and the length), the last with flag 0x02.
+        """
+        body = json.dumps({"boxId": box_id, "command": command, "timeout": f"{timeout_seconds}s"}).encode()
+        try:
+            response = await self._http.post(
+                f"{self._base}/agentbox.v1.BoxService/ExecuteCommand",
+                content=struct.pack(">BI", 0, len(body)) + body,
+                headers={
+                    "Authorization": self.authorization,
+                    "Content-Type": "application/connect+json",
+                    "Connect-Protocol-Version": "1",
+                },
+                timeout=timeout_seconds + 30.0,
+            )
+        except httpx.HTTPError as exc:
+            raise AgentboxError("unavailable", f"agentbox cannot be reached ({type(exc).__name__})") from None
+        if response.status_code != 200:
+            code = _STATUS_CODES.get(response.status_code, "unavailable" if response.status_code >= 500 else "unknown")
+            raise AgentboxError(code, f"agentbox answered HTTP {response.status_code}")
+        data: bytes = response.content
+        out: list[str] = []
+        exit_code: int | None = None
+        while len(data) >= 5:
+            flags, size = struct.unpack(">BI", data[:5])
+            frame, data = data[5 : 5 + size], data[5 + size :]
+            try:
+                message: object = json.loads(frame) if frame else {}
+            except ValueError:
+                raise AgentboxError("unknown", "agentbox sent a stream that cannot be read") from None
+            if not isinstance(message, dict):
+                continue
+            if flags & 0x02:
+                error = message.get("error")
+                if isinstance(error, dict):
+                    raise AgentboxError(str(error.get("code") or "unknown"), str(error.get("message") or "")[:300])
+                break
+            event = message.get("event")
+            if not isinstance(event, dict):
+                continue
+            if isinstance(event.get("stdout"), str):
+                out.append(event["stdout"])
+            ended = event.get("exit")
+            if isinstance(ended, dict):
+                if ended.get("error"):
+                    raise AgentboxError("unknown", "the command could not be run in the box")
+                exit_code = int(ended.get("exitCode") or 0)
+        if exit_code is None:
+            raise AgentboxError("unknown", "the command ended without an exit event")
+        return exit_code, "".join(out)
+
+    async def port_ticket(self, box_id: str, port: int) -> tuple[str, str]:
+        """An address of a port of a box with a one-time ticket, and when the ticket expires.
+
+        BoxService/CreateBoxTicket. The address is a bearer capability for a minute: it goes
+        to the signed-in person and nowhere else (no log, no tool result, no error message).
+        """
+        answer = await self._rest(
+            "POST",
+            f"/v1/boxes/{quote(box_id, safe='')}:ticket",
+            {"purpose": "BOX_TICKET_PURPOSE_PORT", "port": port},
+        )
+        return str(answer.get("url", "")), str(answer.get("expireTime", ""))
 
     async def start_browser(self, environment: str, name: str) -> str:
         """Start (or, by name, find again) a cloud browser; returns its id."""

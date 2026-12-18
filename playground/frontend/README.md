@@ -22,7 +22,10 @@ its work through agentbox. What the playground is and how it acts for the user i
   - **the open boxes**, in the same panel: what the conversation has open in agentbox (its box,
     its cloud browser, its conversation with a sub-agent; `boxOpened` and `boxClosed` events,
     kept true by `ListOpenBoxes`), each with its kind, name, short id, state, age and a "Close"
-    button, and "Close boxes" in the conversation's heading (`CloseBoxes`). The page closes them
+    button, and "Close boxes" in the conversation's heading (`CloseBoxes`). The box of a custom
+    image also has "Open the desktop" (`OpenDesktop`, `src/chat/desktop.ts`): the live stream
+    of its desktop in a new tab, opened inside the press and cut off from this page; the
+    address holds a one-time ticket and is used once, never drawn or kept. The page closes them
     itself on "New conversation", on a switch to another scenario and before a sign-out
     (`CloseAllBoxes`); the playground's README, "Lifecycle", has the whole table.
 

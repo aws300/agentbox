@@ -386,7 +386,7 @@ describe('a text that arrives in pieces', () => {
     '   - with a **red** cube',
     '2. Ran:',
     '   ```sh',
-    '   blender -b -P scene.py',
+    '   sanddesk press ctrl a',
     '   ```',
     '',
     '| Setting | Value |',
@@ -403,7 +403,7 @@ describe('a text that arrives in pieces', () => {
       [
         'H2(Result)',
         'P(The render is <b>done</b> in <i>3.2 s</i>; see <c>out.png</c> and <a https://docs.example.com/a_(b)>the docs</a>.)',
-        'OL1{P(Wrote <c>scene.py</c>) UL{P(with a <b>red</b> cube)};P(Ran:) F[sh](blender -b -P scene.py)}',
+        'OL1{P(Wrote <c>scene.py</c>) UL{P(with a <b>red</b> cube)};P(Ran:) F[sh](sanddesk press ctrl a)}',
         'T[start,end](Setting|Value/Samples|16/Size|640×360)',
         'P(Source: <a https://example.com/report>https://example.com/report</a>.\n<script>alert(1)</script>)',
       ].join(' '),

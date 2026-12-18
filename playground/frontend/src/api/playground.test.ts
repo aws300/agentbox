@@ -7,16 +7,17 @@ import {
   decodeGetArtifactResponse,
   decodeListOpenBoxesResponse,
   decodeListScenariosResponse,
+  decodeOpenDesktopResponse,
 } from './types';
 
 describe('playground.v1 decoders', () => {
   it('restores the defaults proto3 JSON omits in a scenario list', () => {
     expect(decodeListScenariosResponse({})).toEqual({ scenarios: [] });
     expect(
-      decodeListScenariosResponse({ scenarios: [{ scenarioId: 'blender', title: 'Blender studio' }, { starterPrompts: ['a', 1, 'b'] }] }),
+      decodeListScenariosResponse({ scenarios: [{ scenarioId: 'desktop', title: 'Desktop' }, { starterPrompts: ['a', 1, 'b'] }] }),
     ).toEqual({
       scenarios: [
-        { scenarioId: 'blender', title: 'Blender studio', description: '', starterPrompts: [], component: '' },
+        { scenarioId: 'desktop', title: 'Desktop', description: '', starterPrompts: [], component: '' },
         { scenarioId: '', title: '', description: '', starterPrompts: ['a', 'b'], component: '' },
       ],
     });
@@ -72,11 +73,11 @@ describe('playground.v1 decoders', () => {
   it('reads an open box: its kind and state by name, its time as a number', () => {
     expect(
       decodeChatEvent({
-        boxOpened: { boxId: 'b-1', kind: 'BOX_KIND_CUSTOM_IMAGE', name: 'blender', state: 'BOX_STATE_OPEN', openTime: '2026-12-16T10:00:00Z' },
+        boxOpened: { boxId: 'b-1', kind: 'BOX_KIND_CUSTOM_IMAGE', name: 'desktop', state: 'BOX_STATE_OPEN', openTime: '2026-12-16T10:00:00Z' },
       }),
     ).toEqual({
       type: 'boxOpened',
-      box: { boxId: 'b-1', kind: 'customImage', name: 'blender', state: 'open', openTime: Date.parse('2026-12-16T10:00:00Z') },
+      box: { boxId: 'b-1', kind: 'customImage', name: 'desktop', state: 'open', openTime: Date.parse('2026-12-16T10:00:00Z') },
     });
     // A kind a newer backend added is still a box; a missing state or time has a default.
     expect(decodeChatEvent({ boxOpened: { boxId: 'b-2', kind: 'BOX_KIND_SOMETHING_NEW' } })).toEqual({
@@ -108,6 +109,14 @@ describe('playground.v1 decoders', () => {
       closedBoxIds: ['b-1'],
       failedBoxIds: ['br-1'],
     });
+  });
+
+  it('reads the address of a desktop and nothing else of the answer', () => {
+    expect(decodeOpenDesktopResponse({})).toEqual({ url: '' });
+    expect(
+      decodeOpenDesktopResponse({ url: 'https://8081-b-1.boxes.example.com/vnc.html?ticket=t', expireTime: '2026-12-17T10:01:00Z' }),
+    ).toEqual({ url: 'https://8081-b-1.boxes.example.com/vnc.html?ticket=t' });
+    expect(decodeOpenDesktopResponse({ url: 7 })).toEqual({ url: '' });
   });
 
   it('ignores an event it does not know', () => {

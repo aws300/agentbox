@@ -179,7 +179,7 @@ class AgentConfig(BaseModel):
 class ScenarioConfig(BaseModel):
     """Names of what the scenarios use in agentbox (all admin-defined there)."""
 
-    blenderEnvironment: str = "blender"
+    desktopEnvironment: str = "desktop"
     codeEnvironment: str = "code"
     browserEnvironment: str = "browser"
     # The Tool Box: a toolset of agentbox (`/mcp/toolsets/<name>`) with the tools `echo` and

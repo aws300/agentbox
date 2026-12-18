@@ -1,9 +1,11 @@
 import type { Component } from 'solid-js';
 import { For, Show, createSignal, onSettled } from 'solid-js';
 import { Button } from '@/components/ui/Button';
+import { createSubmit } from '@/lib/createSubmit';
 import { cn, tw } from '@/lib/cn';
 import { t } from '@/stores/i18n';
 import { age, kindKey, shortId, stateKey } from './boxes';
+import { openDesktop } from './desktop';
 import type { BoxRow } from './model';
 
 /** The quiet pill: a secondary action's face. `tw`, so the build renames a class held in a constant. */
@@ -13,6 +15,8 @@ const QUIET = tw`h-11 rounded-full bg-fill-2 px-4 text-sm font-semibold text-ink
 const AGE_EVERY_MS = 30_000;
 
 interface OpenBoxesProps {
+  /** The conversation the boxes belong to. */
+  conversationId: string;
   boxes: BoxRow[];
   /** A turn of this conversation is running: its boxes are in use and cannot be closed now. */
   running: boolean;
@@ -35,6 +39,10 @@ interface OpenBoxesProps {
  * leaves the row, says "not closed" in words, and the same button is the retry (9.2, 9.4); the
  * sentence that explains it is the page's, above the conversation, so it is said once (4.2).
  *
+ * The box of a custom image has a desktop: "Open the desktop" opens its live stream in a new
+ * tab, also while the agent works, since watching it work is the point (`desktop.ts`). A
+ * failure is said under the button, and the button is the retry (9.2).
+ *
  * While the agent works the boxes are in use: the buttons give way to a sentence that says so
  * (10.1). A list that could not be brought up to date keeps what was in hand under a notice
  * with "Try again" (9.5), and is never drawn as an empty one (9.1).
@@ -45,6 +53,7 @@ export const OpenBoxes: Component<OpenBoxesProps> = (props) => {
     const tick = setInterval(() => setNow(Date.now()), AGE_EVERY_MS);
     return () => clearInterval(tick);
   });
+  const desktop = createSubmit(() => openDesktop(props.conversationId));
   const ageOf = (box: BoxRow): string => {
     const opened = age(box.openTime, now());
     return opened ? t(opened.key).replace('{n}', String(opened.n)) : '';
@@ -81,6 +90,19 @@ export const OpenBoxes: Component<OpenBoxesProps> = (props) => {
                     {t(stateKey(box()))}
                     <Show when={ageOf(box())}> · {ageOf(box())}</Show>
                   </p>
+                  <Show when={box().kind === 'customImage' && box().state === 'open' && !box().closing}>
+                    <div class="mt-2 flex flex-col items-start gap-1">
+                      <Button loading={desktop.busy()} onClick={desktop.run} faceClass={QUIET}>
+                        {t('boxes.openDesktop')}
+                        <span class="sr-only">({t('artifacts.newTab')})</span>
+                      </Button>
+                      <Show when={desktop.error()}>
+                        <p role="alert" class="text-xs font-semibold text-fail-ink">
+                          {t('boxes.openDesktopFailed')}
+                        </p>
+                      </Show>
+                    </div>
+                  </Show>
                 </div>
                 <Show when={!props.running}>
                   <Button loading={box().closing} onClick={() => props.onClose(box().boxId)} faceClass={QUIET}>

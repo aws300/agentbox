@@ -24,6 +24,11 @@ Closing what a conversation opened (README.md, "Lifecycle"):
     begin_draining()    the server stops: everything, within a bounded time, started when
     and close()         the drain starts and finished after it
 
+Watching the desktop of a custom-image box (``open_desktop``): the page asks, the stream is
+started in the box, and the answer is the address of the stream with a one-time ticket of
+agentbox. That address goes to the signed-in user in that answer and nowhere else: it is
+never logged and never reaches the agent.
+
 The first two run inside a request and act with the caller's delegated token. The last two
 have no request: they use the user's cached delegated token while it is valid, else they
 exchange the session token the user's last request carried (kept in memory for exactly this,
@@ -34,8 +39,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import time
 from collections.abc import AsyncGenerator, AsyncIterator
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
 from connectrpc.code import Code
@@ -66,7 +73,7 @@ _REAPER_INTERVAL_SECONDS = 60.0
 # is cut off is left to agentbox's idle timeout.
 SHUTDOWN_CLOSE_SECONDS = 8.0
 # `Scenario.box` -> what kind of box that is.
-_BOX_KINDS = {"code": CODE_INTERPRETER, "blender": CUSTOM_IMAGE}
+_BOX_KINDS = {"code": CODE_INTERPRETER, "desktop": CUSTOM_IMAGE}
 
 
 class PlaygroundService:
@@ -90,7 +97,7 @@ class PlaygroundService:
         self._http = http
         self._browser_idle_seconds = browser_idle_seconds
         # `Scenario.box` -> the name of that environment in agentbox.
-        self._box_environments = box_environments or {"code": "code", "blender": "blender"}
+        self._box_environments = box_environments or {"code": "code", "desktop": "desktop"}
         self._reaper: asyncio.Task[None] | None = None
         # The session token of each user's last request: what a close without a request
         # exchanges for a delegated token. Sent to the authorization server only.
@@ -340,6 +347,73 @@ class PlaygroundService:
                 self._tokens.forget(owner)
         return playground_pb2.CloseAllBoxesResponse(closed_box_ids=closed, failed_box_ids=failed)
 
+    async def open_desktop(
+        self,
+        request: playground_pb2.OpenDesktopRequest,
+        ctx: RequestContext[playground_pb2.OpenDesktopRequest, playground_pb2.OpenDesktopResponse],
+    ) -> playground_pb2.OpenDesktopResponse:
+        """The address at which the caller watches the desktop of the conversation's box.
+
+        The address carries a one-time ticket of agentbox. It is this call's answer and
+        nothing else: not logged, not an event of the chat, never in front of the model.
+        """
+        owner, user_token = current_subject(), current_token()
+        self._remember(owner, user_token)
+        conversation = self._conversations.get(owner, request.conversation_id)
+        if conversation is None:
+            raise _no_conversation()
+        box = conversation.box
+        if conversation.scenario.box != "desktop" or not box.box_id:
+            raise rpc_error(
+                Code.FAILED_PRECONDITION,
+                "this conversation has no open desktop box",
+                reason="NO_DESKTOP",
+                domain=DOMAIN,
+            )
+        agentbox = await self._agentbox_for(owner, user_token)
+        try:
+            # Safe to repeat: a stream that is running answers with the same port.
+            exit_code, out = await agentbox.run_command(box.box_id, "sanddesk stream start", timeout_seconds=120)
+            port = _stream_port(out) if exit_code == 0 else 0
+            if not port:
+                log.warning("playground.desktop_stream_not_started", exit_code=exit_code)
+                raise rpc_error(
+                    Code.UNAVAILABLE,
+                    "the desktop's stream could not be started in the box",
+                    reason="DESKTOP_UNAVAILABLE",
+                    domain=DOMAIN,
+                )
+            url, expires = await agentbox.port_ticket(box.box_id, port)
+        except AgentboxError as exc:
+            if exc.code == "permission_denied":
+                raise rpc_error(
+                    Code.PERMISSION_DENIED,
+                    "agentbox does not allow the playground to open a port of this box for you",
+                    reason="DESKTOP_NOT_ALLOWED",
+                    domain=DOMAIN,
+                ) from None
+            if exc.code in ("not_found", "failed_precondition"):
+                raise rpc_error(
+                    Code.FAILED_PRECONDITION,
+                    "the desktop box of this conversation is not open any more",
+                    reason="NO_DESKTOP",
+                    domain=DOMAIN,
+                ) from None
+            raise _agentbox_refused(exc) from None
+        page = _stream_page(url)
+        if not page:
+            raise rpc_error(
+                Code.UNAVAILABLE,
+                "agentbox has no address for the ports of a box",
+                reason="DESKTOP_UNAVAILABLE",
+                domain=DOMAIN,
+            )
+        answer = playground_pb2.OpenDesktopResponse(url=page)
+        if expires:
+            with contextlib.suppress(ValueError):
+                answer.expire_time.FromJsonString(expires)
+        return answer
+
     def _remember(self, owner: str, user_token: str | None) -> None:
         if user_token:
             self._session_tokens[owner] = user_token
@@ -499,6 +573,31 @@ _BOX_FAILURES = {
 }
 
 
+def _stream_port(out: str) -> int:
+    """The port in what `sanddesk stream start` printed: one JSON object; 0 when it failed."""
+    try:
+        answer: object = json.loads(out.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return 0
+    if not isinstance(answer, dict) or "error" in answer:
+        return 0
+    port = answer.get("port")
+    return port if isinstance(port, int) and 0 < port < 65536 else 0
+
+
+def _stream_page(ticket_url: str) -> str:
+    """The stream's page at a port address, keeping the ticket: E2B Desktop's address shape.
+
+    View-only: in this demo the agent drives the desktop and the person watches.
+    """
+    parts = urlsplit(ticket_url)
+    if parts.scheme != "https" or not parts.netloc:
+        return ""
+    query = [(name, value) for name, value in parse_qsl(parts.query, keep_blank_values=True) if name == "ticket"]
+    query += [("autoconnect", "true"), ("resize", "scale"), ("view_only", "true")]
+    return urlunsplit((parts.scheme, parts.netloc, "/vnc.html", urlencode(query), ""))
+
+
 def _no_conversation() -> Exception:
     # Also for a conversation of another user: it must look like one that does not exist.
     return rpc_error(Code.NOT_FOUND, "no such conversation", reason="CONVERSATION_NOT_FOUND", domain=DOMAIN)
@@ -557,7 +656,7 @@ def build_playground(
         agentbox_url=config.agentbox.url,
         http=http,
         browser_idle_seconds=limits.browser_idle_seconds,
-        box_environments={"code": config.scenarios.codeEnvironment, "blender": config.scenarios.blenderEnvironment},
+        box_environments={"code": config.scenarios.codeEnvironment, "desktop": config.scenarios.desktopEnvironment},
     )
 
 

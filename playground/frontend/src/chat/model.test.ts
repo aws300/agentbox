@@ -7,7 +7,7 @@ const png = { artifactId: 'a1', name: 'render.png', mediaType: 'image/png', size
 
 describe('a conversation', () => {
   it('starts empty and shows the message the moment it is sent', () => {
-    const fresh = newConversation('blender');
+    const fresh = newConversation('desktop');
     expect(isEmpty(fresh)).toBe(true);
     const sent = startTurn(fresh, 'Render a cube');
     expect(sent.running).toBe(true);
@@ -16,7 +16,7 @@ describe('a conversation', () => {
   });
 
   it('takes its id from the started event and keeps it for later turns', () => {
-    let c = run(startTurn(newConversation('blender'), 'hi'), { type: 'started', conversationId: 'c-1', scenarioId: 'blender' });
+    let c = run(startTurn(newConversation('desktop'), 'hi'), { type: 'started', conversationId: 'c-1', scenarioId: 'desktop' });
     expect(c.conversationId).toBe('c-1');
     expect(c.accepted).toBe(true);
     c = startTurn(endTurn(c, 'ended'), 'again');
@@ -44,8 +44,8 @@ describe('a conversation', () => {
 
   it('marks a failed tool call, and shows a finish whose start was never seen', () => {
     const c = run(
-      startTurn(newConversation('blender'), 'go'),
-      { type: 'toolStarted', callId: 't1', tool: 'box_execute_command', summary: 'Run blender' },
+      startTurn(newConversation('desktop'), 'go'),
+      { type: 'toolStarted', callId: 't1', tool: 'box_execute_command', summary: 'Run sanddesk' },
       { type: 'toolFinished', callId: 't1', tool: 'box_execute_command', summary: 'exit 1', failed: true },
       { type: 'toolFinished', callId: 't9', tool: 'show_file', summary: 'render.png', failed: false },
     );
@@ -69,13 +69,13 @@ describe('a conversation', () => {
   });
 
   it('clears the last failure when the next turn starts', () => {
-    const failed = endTurn(run(startTurn(newConversation('blender'), 'go'), { type: 'error', reason: 'AGENT_FAILED', message: 'x' }), 'ended');
+    const failed = endTurn(run(startTurn(newConversation('desktop'), 'go'), { type: 'error', reason: 'AGENT_FAILED', message: 'x' }), 'ended');
     expect(failed.failure).toBeDefined();
     expect(startTurn(failed, 'again').failure).toBeUndefined();
   });
 
   it('drops events that arrive when no turn is running', () => {
-    const idle = newConversation('blender');
+    const idle = newConversation('desktop');
     expect(applyEvent(idle, { type: 'textDelta', text: 'late' })).toBe(idle);
     expect(endTurn(idle, 'ended')).toBe(idle);
   });
@@ -84,9 +84,9 @@ describe('a conversation', () => {
 describe('the end of a turn', () => {
   const midTool = (): Conversation =>
     run(
-      startTurn(newConversation('blender'), 'go'),
-      { type: 'started', conversationId: 'c-1', scenarioId: 'blender' },
-      { type: 'toolStarted', callId: 't1', tool: 'box_execute_command', summary: 'Run blender' },
+      startTurn(newConversation('desktop'), 'go'),
+      { type: 'started', conversationId: 'c-1', scenarioId: 'desktop' },
+      { type: 'toolStarted', callId: 't1', tool: 'box_execute_command', summary: 'Run sanddesk' },
     );
 
   it('leaves no tool call spinning', () => {
@@ -102,13 +102,13 @@ describe('the end of a turn', () => {
   });
 
   it('takes the bubble back when the server never accepted the turn', () => {
-    const c = endTurn(startTurn(newConversation('blender'), 'hello'), 'rejected');
+    const c = endTurn(startTurn(newConversation('desktop'), 'hello'), 'rejected');
     expect(c.items).toEqual([]);
     expect(c.running).toBe(false);
   });
 
   it('keeps the bubble when the turn failed after it was accepted', () => {
-    const c = endTurn(run(startTurn(newConversation('blender'), 'hello'), { type: 'started', conversationId: 'c', scenarioId: 'blender' }), 'rejected');
+    const c = endTurn(run(startTurn(newConversation('desktop'), 'hello'), { type: 'started', conversationId: 'c', scenarioId: 'desktop' }), 'rejected');
     expect(c.items).toHaveLength(1);
   });
 });

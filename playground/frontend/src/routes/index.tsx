@@ -567,6 +567,7 @@ export default function Playground() {
                 artifacts={current().artifacts}
                 watchLink={current().watchLink}
                 started={current().conversationId !== ''}
+                conversationId={current().conversationId}
                 boxes={current().boxes}
                 running={runningHere()}
                 boxesStale={stale()}

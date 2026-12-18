@@ -120,6 +120,7 @@ export const ArtifactPanel: Component<{
   watchLink: string;
   /** The conversation exists on the server: only then can it have anything open. */
   started: boolean;
+  conversationId: string;
   boxes: BoxRow[];
   running: boolean;
   boxesStale: boolean;
@@ -173,6 +174,7 @@ export const ArtifactPanel: Component<{
 
       <Show when={props.started}>
         <OpenBoxes
+          conversationId={props.conversationId}
           boxes={props.boxes}
           running={props.running}
           stale={props.boxesStale}

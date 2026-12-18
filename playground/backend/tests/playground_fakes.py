@@ -87,6 +87,7 @@ _REST = (
     ("GET", re.compile(r"^/v1/browsers$"), "ListBrowsers"),
     ("POST", re.compile(r"^/v1/boxes/(?P<boxId>[^/:]+):stop$"), "StopBox"),
     ("POST", re.compile(r"^/v1/browsers/(?P<browserId>[^/:]+):stop$"), "StopBrowser"),
+    ("POST", re.compile(r"^/v1/boxes/(?P<boxId>[^/:]+):ticket$"), "CreateBoxTicket"),
     (
         "POST",
         re.compile(r"^/v1/agents/(?P<name>[^/:]+)/conversations/(?P<conversation>[^/:]+):end$"),
@@ -116,11 +117,17 @@ class FakeAgentbox:
     # RPC name -> the HTTP status to answer with instead.
     fail: dict[str, int] = field(default_factory=dict)
     created: dict[str, int] = field(default_factory=dict)
+    # What `sanddesk stream start` prints in a box, and its exit code.
+    stream: tuple[int, str] = (0, '{"port": 8081, "path": "/vnc.html"}\n')
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path, auth = request.url.path, request.headers.get("authorization", "")
         self.requests.append((request.method, path))
-        body: dict[str, Any] = json.loads(request.content) if request.content else {}
+        content = request.content
+        if request.headers.get("content-type") == "application/connect+json":
+            # A server stream's request: one enveloped message.
+            content = content[5:]
+        body: dict[str, Any] = json.loads(content) if content else {}
         method = path.rsplit("/", 1)[-1]
         for verb, pattern, name in _REST:
             found = pattern.match(path)
@@ -186,6 +193,21 @@ class FakeAgentbox:
             return httpx.Response(
                 200, json={"cdpUrl": f"wss://agentbox.example.com/v1/browsers/{body['browserId']}/cdp"}
             )
+        if method == "ExecuteCommand":
+            exit_code, out = self.stream
+            events = [{"event": {"stdout": out}}, {"event": {"exit": {"exitCode": exit_code}}}]
+            frames = b"".join(_frame(0, event) for event in events) + _frame(2, {})
+            return httpx.Response(200, content=frames, headers={"content-type": "application/connect+json"})
+        if method == "CreateBoxTicket":
+            if body["boxId"] not in self.boxes:
+                return httpx.Response(404, json={"code": "not_found", "message": "box not found"})
+            return httpx.Response(
+                200,
+                json={
+                    "url": f"https://{body['port']}-{body['boxId']}.boxes.example.com/?ticket=TICKET-1",
+                    "expireTime": "2026-12-17T10:01:00Z",
+                },
+            )
         if method == "RequestLiveView":
             return httpx.Response(200, json={"viewPageUrl": "https://viewer.example.com/view/ref123"})
         return httpx.Response(404, json={"code": "unimplemented", "message": method})
@@ -205,6 +227,11 @@ class FakeAgentbox:
 
     def client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(self))
+
+
+def _frame(flags: int, message: dict[str, Any]) -> bytes:
+    data = json.dumps(message).encode()
+    return bytes([flags]) + len(data).to_bytes(4, "big") + data
 
 
 def kind_of(method: str) -> str:

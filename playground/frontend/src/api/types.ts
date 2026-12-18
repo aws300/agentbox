@@ -129,6 +129,15 @@ export interface CloseBoxesRequest {
   boxIds: string[];
 }
 
+export interface OpenDesktopRequest {
+  conversationId: string;
+}
+
+export interface OpenDesktopResponse {
+  /** The page of the desktop's stream, with a one-time ticket: opened at once, never kept. */
+  url: string;
+}
+
 /** Also the answer of `CloseAllBoxes`. */
 export interface CloseBoxesResponse {
   /** Closed by the call, or already gone. */
@@ -253,6 +262,8 @@ export const decodeOpenBox = (v: unknown): OpenBox => {
 export const decodeListOpenBoxesResponse = (v: unknown): ListOpenBoxesResponse => ({
   boxes: (Array.isArray(obj(v).boxes) ? (obj(v).boxes as unknown[]) : []).map(decodeOpenBox).filter((box) => box.boxId !== ''),
 });
+
+export const decodeOpenDesktopResponse = (v: unknown): OpenDesktopResponse => ({ url: str(obj(v).url) });
 
 export const decodeCloseBoxesResponse = (v: unknown): CloseBoxesResponse => ({
   closedBoxIds: strs(obj(v).closedBoxIds),

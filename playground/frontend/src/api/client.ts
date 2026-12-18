@@ -8,6 +8,7 @@ import {
   decodeListOpenBoxesResponse,
   decodeListScenariosResponse,
   decodeLogoutResponse,
+  decodeOpenDesktopResponse,
   decodeTokenResponse,
   decodeUserInfo,
   type AuthorizeRequest,
@@ -23,6 +24,8 @@ import {
   type ListScenariosResponse,
   type LogoutRequest,
   type LogoutResponse,
+  type OpenDesktopRequest,
+  type OpenDesktopResponse,
   type TokenRequest,
   type TokenResponse,
   type UserInfo,
@@ -44,7 +47,7 @@ export const authClient = {
 };
 
 /**
- * A turn's deadline, sent as `Connect-Timeout-Ms`. A turn renders, browses and computes for
+ * A turn's deadline, sent as `Connect-Timeout-Ms`. A turn browses, computes and works on a desktop for
  * minutes, so it is far above the stream client's default; the backend ends a turn sooner
  * with its own `TIMEOUT` error event.
  */
@@ -68,6 +71,9 @@ export const playgroundClient = {
   /** Close the named boxes of the conversation, or all of them. The conversation itself stays. */
   closeBoxes: (req: CloseBoxesRequest, options?: RpcOptions): Promise<CloseBoxesResponse> =>
     rpc('playground.v1.PlaygroundService/CloseBoxes', req, decodeCloseBoxesResponse, options),
+  /** The address at which the reader watches the desktop of the conversation's box. Used once. */
+  openDesktop: (req: OpenDesktopRequest, options?: RpcOptions): Promise<OpenDesktopResponse> =>
+    rpc('playground.v1.PlaygroundService/OpenDesktop', req, decodeOpenDesktopResponse, options),
   /** Close what every conversation of the caller opened: sent before the sign-out. */
   closeAllBoxes: (options?: RpcOptions): Promise<CloseBoxesResponse> =>
     rpc('playground.v1.PlaygroundService/CloseAllBoxes', {}, decodeCloseBoxesResponse, options),

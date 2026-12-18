@@ -27,6 +27,7 @@ CHAT = "/playground.v1.PlaygroundService/Chat"
 LIST = "/playground.v1.PlaygroundService/ListOpenBoxes"
 CLOSE = "/playground.v1.PlaygroundService/CloseBoxes"
 CLOSE_ALL = "/playground.v1.PlaygroundService/CloseAllBoxes"
+OPEN_DESKTOP = "/playground.v1.PlaygroundService/OpenDesktop"
 
 ALICE = "Bearer delegated:alice"
 HANDLE = "0123456789abcdef0123456789abcdef"
@@ -114,7 +115,7 @@ def test_the_backend_creates_the_box_before_the_agent_runs_and_a_follow_up_uses_
         assert [next(iter(m)) for m in first] == ["started", "boxOpened", "textDelta", "done"]
         opened = first[1]["boxOpened"]
         assert opened["boxId"] == "box-1" and opened["kind"] == "BOX_KIND_CUSTOM_IMAGE"
-        assert opened["name"] == "blender" and opened["state"] == "BOX_STATE_OPEN" and opened["openTime"]
+        assert opened["name"] == "desktop" and opened["state"] == "BOX_STATE_OPEN" and opened["openTime"]
         assert _box_events(second) == [("opened", "box-1")]
         listed = await _open_boxes(stack, "alice", conversation)
         assert [(box["boxId"], box["kind"]) for box in listed] == [("box-1", "BOX_KIND_CUSTOM_IMAGE")]
@@ -123,7 +124,7 @@ def test_the_backend_creates_the_box_before_the_agent_runs_and_a_follow_up_uses_
     # The agent is told the id; it never creates a box or learns the name.
     assert [turn.box_id for turn in agent.turns] == ["box-1", "box-1"]
     creations = [body for method, _, body in agentbox.calls if method == "CreateBox"]
-    assert len(creations) == 1 and creations[0]["environment"] == "blender"
+    assert len(creations) == 1 and creations[0]["environment"] == "desktop"
     assert creations[0]["name"].startswith("playground-")
     # The end of a turn closes nothing: only the shutdown at the end of this test stops the box.
     assert _closing(agentbox) == [("POST", "/v1/boxes/box-1:stop")]
@@ -607,3 +608,71 @@ def test_an_agentbox_that_cannot_make_the_box_ends_the_turn_with_a_reason() -> N
 
     _run(playground_with(agent, agentbox=agentbox), body)
     assert len(agent.turns) == 1
+
+
+# ── the desktop, for the person ───────────────────────────────────────────────
+
+
+def test_open_desktop_starts_the_stream_and_answers_the_page_with_a_ticket_to_its_owner_only(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    agentbox = FakeAgentbox()
+
+    async def body(stack: Stack, _: PlaygroundService) -> None:
+        conversation = _conversation_id(await _chat(stack, "alice", {"scenarioId": "custom-image-box"}))
+        answer = await call(stack.app, OPEN_DESKTOP, {"conversationId": conversation}, token=token_for("alice"))
+        assert answer.status == 200, answer.body
+        # E2B Desktop's address shape, view-only, on the port's own host, the ticket kept.
+        assert answer.json() == {
+            "url": "https://8081-box-1.boxes.example.com/vnc.html"
+            "?ticket=TICKET-1&autoconnect=true&resize=scale&view_only=true",
+            "expireTime": "2026-12-17T10:01:00Z",
+        }
+        # The same over REST.
+        headers = {"authorization": f"Bearer {token_for('alice')}", "host": "api.example.com"}
+        rest = await request(stack.app, f"/v1/conversations/{conversation}/desktop:open", b"{}", headers=headers)
+        assert rest.status == 200 and "ticket=TICKET-1" in rest.json()["url"]
+        # Another user's conversation looks like one that does not exist.
+        other = await call(stack.app, OPEN_DESKTOP, {"conversationId": conversation}, token=token_for("bob"))
+        assert other.status == 404 and "ticket" not in other.body.decode()
+
+    _run(playground_with(ScriptedAgent(), agentbox=agentbox), body)
+    asked = [call for call in agentbox.calls if call[0] in ("ExecuteCommand", "CreateBoxTicket")]
+    assert asked[:2] == [
+        ("ExecuteCommand", ALICE, {"boxId": "box-1", "command": "sanddesk stream start", "timeout": "120s"}),
+        ("CreateBoxTicket", ALICE, {"purpose": "BOX_TICKET_PURPOSE_PORT", "port": 8081, "boxId": "box-1"}),
+    ]
+    assert all(auth == ALICE for _, auth, _ in asked)
+    assert "TICKET-1" not in caplog.text
+
+
+def test_open_desktop_is_refused_without_a_desktop_box_and_when_agentbox_or_the_stream_says_no() -> None:
+    agentbox = FakeAgentbox()
+
+    async def body(stack: Stack, _: PlaygroundService) -> None:
+        async def refusal(conversation: str) -> tuple[int, str]:
+            answer = await call(stack.app, OPEN_DESKTOP, {"conversationId": conversation}, token=token_for("alice"))
+            info = error_info(answer.json().get("details", []))
+            assert "ticket" not in answer.body.decode()
+            return answer.status, info.reason if info else ""
+
+        # A scenario whose box is not the desktop, and one without a box.
+        code = _conversation_id(await _chat(stack, "alice", {"scenarioId": "code-interpreter-box"}))
+        assert await refusal(code) == (400, "NO_DESKTOP")
+        search = _conversation_id(await _chat(stack, "alice", {"scenarioId": "search-box"}))
+        assert await refusal(search) == (400, "NO_DESKTOP")
+
+        desktop = _conversation_id(await _chat(stack, "alice", {"scenarioId": "custom-image-box"}))
+        # The command says it failed: one JSON object with `error`.
+        agentbox.stream = (1, '{"error": "Could not start Xvfb"}\n')
+        assert await refusal(desktop) == (503, "DESKTOP_UNAVAILABLE")
+        agentbox.stream = (0, '{"port": 8081, "path": "/vnc.html"}\n')
+        # Policy lets only people open a port, not an agent acting for them.
+        agentbox.fail["CreateBoxTicket"] = 403
+        assert await refusal(desktop) == (403, "DESKTOP_NOT_ALLOWED")
+        del agentbox.fail["CreateBoxTicket"]
+        # The box was closed: there is nothing to open.
+        await _close(stack, "alice", desktop)
+        assert await refusal(desktop) == (400, "NO_DESKTOP")
+
+    _run(playground_with(ScriptedAgent(), agentbox=agentbox), body)

@@ -70,6 +70,19 @@ service PlaygroundService {
       body: "*"
     };
   }
+
+  // OpenDesktop lets the signed-in user watch the desktop of the conversation's custom-image
+  // box: it starts the desktop's stream in the box if it is not running and returns an
+  // address to open in a new tab. The address holds a one-time ticket of agentbox that
+  // expires within a minute: a bearer capability, returned here to the user only, never
+  // logged, and never shown to the agent. A conversation without an open desktop box is
+  // FAILED_PRECONDITION (NO_DESKTOP).
+  rpc OpenDesktop(OpenDesktopRequest) returns (OpenDesktopResponse) {
+    option (google.api.http) = {
+      post: "/v1/conversations/{conversation_id}/desktop:open"
+      body: "*"
+    };
+  }
 }
 
 // Scenario is one kind of work the agent can be asked to do, named after the capability of
@@ -278,4 +291,21 @@ message CloseAllBoxesRequest {}
 message CloseAllBoxesResponse {
   repeated string closed_box_ids = 1;
   repeated string failed_box_ids = 2;
+}
+
+message OpenDesktopRequest {
+  string conversation_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+    pattern: "^[A-Za-z0-9_-]+$"
+  }];
+}
+
+message OpenDesktopResponse {
+  // The page of the desktop's stream, view-only, with the one-time ticket in its query
+  // string. Open it at once, in a tab of its own.
+  string url = 1;
+  // When the ticket in the address expires. The tab that was opened with it stays signed in
+  // to that one port of that one box for as long as agentbox's port session lasts.
+  google.protobuf.Timestamp expire_time = 2;
 }

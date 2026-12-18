@@ -51,7 +51,7 @@ playground:
     stateDir: ""
   scenarios:
     # Names of environments defined by the agentbox administrator.
-    blenderEnvironment: blender
+    desktopEnvironment: desktop
     codeEnvironment: code
     browserEnvironment: browser
     # The Tool Box: a toolset of agentbox with the tools `echo` and `add`, and the gateway

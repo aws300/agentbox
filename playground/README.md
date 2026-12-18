@@ -4,8 +4,8 @@ A demo application for agentbox: a signed-in user chats with a Claude-based agen
 agent does real work **through agentbox, as that user**. Every capability of agentbox is shown
 as a **Box**, from the simplest to all of them together: it verifies Python code in a sandbox,
 searches the web, drives a cloud browser the user watches live, calls enterprise tools behind a
-gateway with policy, delegates to a managed agent, and renders 3D scenes with Blender in a box
-built from a custom container image.
+gateway with policy, delegates to a managed agent, and works on a Linux desktop in a box built
+from a custom container image, which the user can watch live.
 
 It is also the reference for one question: **how does an agent built with the
 [Claude Agent SDK](https://docs.claude.com/en/api/agent-sdk/overview) use agentbox on behalf of
@@ -33,7 +33,7 @@ sequenceDiagram
     U->>P: sign in (OIDC code + PKCE)
     P->>AS: code → tokens
     Note over U,P: session cookie = the user's access token (audience: the playground)
-    U->>P: Chat("render a red cube")
+    U->>P: Chat("open the text editor and type a greeting")
     P->>AS: POST delegations (Bearer: user token) · first use only
     P->>AS: POST token · RFC 8693 exchange (Basic: agent id + secret, subject_token: user token, resource: agentbox)
     AS-->>P: delegated token · sub = user, act = agent, aud = agentbox, a few minutes
@@ -84,6 +84,18 @@ The agent's own tools (`tools.py`) call agentbox's HTTP API with the same delega
 | `browser_open(url)`, `browser_text()`, `browser_screenshot()` | The agent's own Playwright on a cloud browser, **through agentbox's CDP proxy**: `StartBrowser` → `ConnectBrowser` → `connect_over_cdp(cdp_url, headers={"Authorization": "Bearer …"})`. No browser runs in the pod |
 | `watch_link()` | `BrowserService/RequestLiveView`: a link to agentbox's view page, shown as "Watch the browser live". The link grants nothing without the user's own sign-in there |
 
+The desktop of scenario 6 is watched without the model as well. "Open the desktop", on the
+box's row in the open boxes, calls `OpenDesktop`: the backend runs `sanddesk stream start` in
+the box (`BoxService/ExecuteCommand`), asks agentbox for a one-time ticket for port 8081 of the
+box (`BoxService/CreateBoxTicket`) and answers with the address of the stream's page,
+`https://8081-<box>…/vnc.html?ticket=…&autoconnect=true&resize=scale&view_only=true` (E2B
+Desktop's address shape; view-only, because the agent is the one working). The page opens it in
+a new tab at once. That address is a bearer capability for up to a minute: it is the answer of
+that one call to the signed-in user, it is not logged, it is not an event of the chat, and the
+agent never sees it. agentbox's policy must allow `box:port` on the `desktop` environment to
+delegated callers for this; where it allows it to people only, the call is `PERMISSION_DENIED`
+(`DESKTOP_NOT_ALLOWED`) and the rest of the scenario works as before.
+
 In the Browser Box the live view does not depend on the model: before the agent runs, the
 backend starts the conversation's browser and sends the watch link itself
 (`Scenario.starts_browser`, `OwnTools.start_browser`), so the link is at the top of the Results
@@ -103,7 +115,7 @@ each has exactly the tools it needs.
 | 3 | **Browser Box** | Browser | Opens pages in the conversation's cloud browser, reads their text and takes screenshots. The browser is started and the watch link sent by the backend before the agent runs | `browser_open`, `browser_text`, `browser_screenshot` |
 | 4 | **Tool Box** | Gateway + Policy | Calls the tools `echo` and `add` of a toolset (`/mcp/toolsets/<name>`, a second remote MCP server with the same delegated token). The gateway's policy decides each call: a denied call is reported, never worked out by the model | the toolset's `echo`, `add` |
 | 5 | **Sub Agent Box** | Harness | Delegates the task to a managed agent and relays its answer as the sub-agent's; a follow-up continues the same sub-agent conversation (the `conversation` handle of the first result) | `agent_invoke` |
-| 6 | **Custom Docker Image Box (Runtime V2)** | Runtime v2 | Works in the conversation's box of the `blender` environment (a custom Runtime v2 image, [`../images/blender`](../images/blender)): writes a `bpy` script, runs `blender -b -P scene.py` (Cycles, CPU, low samples), shows the PNG, and iterates on feedback | `box_write_files`, `box_execute_command`, `box_read_files`, `box_list_files`; `show_file` |
+| 6 | **Custom Docker Image Box (Runtime V2)** | Runtime v2 | Works in the conversation's box of the `desktop` environment (a custom Runtime v2 image, [`../images/desktop`](../images/desktop): an Xfce desktop built like E2B Desktop, driven by the `sanddesk` command): starts the desktop, opens a program, types and presses keys, takes a screenshot and shows the PNG. The user watches it live with "Open the desktop" (below) | `box_write_files`, `box_execute_command`, `box_read_files`, `box_list_files`; `show_file` |
 | 7 | **Research desk** | all together: Search Box + Browser Box + Code Interpreter Box | Searches, reads the best pages in the cloud browser with a screenshot as evidence, analyses the numbers with Python in a `code` box, shows a chart and writes a short cited report | `web_search`, the box tools with `box_execute_code`; `show_file`, `browser_*`, `watch_link` |
 
 The box of scenarios 1, 6 and 7 is created by the backend, not by the model (`Scenario.box`):
@@ -201,7 +213,7 @@ refused for its handle, and the agent then starts a new one.
 | `playground.agent.awsRegion` | Empty: `AWS_REGION` of the process |
 | `playground.agent.turnTimeout`, `.maxTurns` | A turn is stopped after `10m` or `60` model round trips |
 | `playground.agent.stateDir` | Where the SDK keeps conversation transcripts. Empty: a private directory under the temporary directory |
-| `playground.scenarios.blenderEnvironment`, `.codeEnvironment`, `.browserEnvironment` | Environment names in agentbox. Defaults `blender`, `code`, `browser` |
+| `playground.scenarios.desktopEnvironment`, `.codeEnvironment`, `.browserEnvironment` | Environment names in agentbox. Defaults `desktop`, `code`, `browser` |
 | `playground.scenarios.toolset`, `.toolsetTarget` | The Tool Box: a toolset of agentbox with the tools `echo` and `add`, and the gateway target they belong to. Defaults `demo`, `agentbox-demo-tools`; an empty target is a toolset that lists plain names |
 | `playground.scenarios.managedAgent` | The Sub Agent Box: the managed agent it delegates to. Default `assistant` |
 | `playground.limits.*` | Conversations per user (8) and their lifetime (2h); artifact size (8 MiB), per-user total (64 MiB) and lifetime (2h); browser idle timeout (5m) |
@@ -242,7 +254,7 @@ delegation differently, adapt `ensure_delegation` and `exchange_token`.
    `playground.delegation.agentId`, its secret `PLAYGROUND_AGENT_SECRET`. Some servers do
    not allow delegations in their own administrative project: use an ordinary one.
 4. **In agentbox**: the issuer registered (`issuers[]`), a Cedar policy that lets delegated
-   callers use the `blender`, `code` and `browser` environments, web search, the toolset and
+   callers use the `desktop` (with `box:port`, for "Open the desktop"), `code` and `browser` environments, web search, the toolset and
    the managed agent; a toolset (`toolsets[]`, an AgentCore Gateway with the tools `echo` and
    `add`) and a managed agent (`agents[]`, an AgentCore Harness); and for the watch link the
    view page (`server.view_page_url`, [`../viewer`](../viewer)).
@@ -304,6 +316,7 @@ Connect (`/playground.v1.PlaygroundService/<Method>`) and REST:
 | `ListOpenBoxes` | `GET /v1/conversations/{conversation_id}/boxes` | What the conversation opened and agentbox still has: kind, name, id, state, when it was opened |
 | `CloseBoxes` | `POST /v1/conversations/{conversation_id}/boxes:close` | Close the boxes named in `box_ids`, or all of the conversation's. Answers which are closed and which could not be. Refused while a turn of the conversation runs (`TURN_IN_PROGRESS`) |
 | `CloseAllBoxes` | `POST /v1/boxes:closeAll` | Close what every conversation of the caller opened, and stop a running turn. Sent by the page before a sign-out |
+| `OpenDesktop` | `POST /v1/conversations/{conversation_id}/desktop:open` | Start the stream of the conversation's desktop box and answer with the address to watch it at (`url`, with a one-time ticket, and `expire_time`). `NO_DESKTOP` when the conversation has no open desktop box, `DESKTOP_NOT_ALLOWED` when agentbox's policy refuses the port, `DESKTOP_UNAVAILABLE` when the stream did not start |
 
 The sign-in is `auth.v1.AuthService` (`Authorize`, `Token`, `Logout`, `GetUserInfo`).
 
@@ -350,8 +363,9 @@ CDP) and to Amazon Bedrock.
 | Unit tests (no network): the two authorization-server requests, the tool restriction including the tool list of the real bundled CLI, the chat stream, ownership, the lifecycle of what a conversation opens (against a stand-in agentbox) | pass |
 | The lifecycle against a real agentbox: the backend-created box, the three close calls, close on "New conversation", scenario switch, sign-out and pod shutdown, the Sub Agent Box row | **Verified on a deployment (2026-12-17)**. Not verified: a conversation expiring by TTL, and a box ended by agentbox's idle timeout while its conversation is open |
 | The model on Amazon Bedrock through the SDK | run for real (`us.anthropic.claude-sonnet-5`, us-west-2) |
-| The agent end to end (`scripts/live_smoke.py`, Blender scenario; a follow-up turn resuming the session) | run for real against Bedrock and a **stand-in** for agentbox that speaks MCP `2026-07-28` and `ReadFiles`. The bundled CLI (2.1.348) opens with `server/discover` at `2026-07-28`, agentbox's default version |
-| Against a real agentbox: boxes, the Blender environment, web search, the CDP proxy with Playwright, the watch link, the toolset with its gateway policy, the managed agent | run for real on 2026-12-16, in a browser: every scenario, see below |
+| The agent end to end (`scripts/live_smoke.py`; a follow-up turn resuming the session) | run for real against Bedrock and a **stand-in** for agentbox that speaks MCP `2026-07-28` and `ReadFiles`, with the scenario 6 of that time (it rendered an image in a custom image; replaced by the desktop on 2026-12-17). The bundled CLI (2.1.348) opens with `server/discover` at `2026-07-28`, agentbox's default version |
+| Against a real agentbox: boxes, a custom-image environment, web search, the CDP proxy with Playwright, the watch link, the toolset with its gateway policy, the managed agent | run for real on 2026-12-16, in a browser: every scenario as it was then, see below. Scenario 6 was a different custom image at that time |
+| Scenario 6 on the `desktop` environment (`sanddesk` through `box_execute_command`), and `OpenDesktop` with "Open the desktop" | **Not verified against a real agentbox or in a browser.** Unit tests only: the prompt's facts, the call sequence against the stand-in agentbox (`ExecuteCommand`, `CreateBoxTicket`), the address shape, the refusals; the page's decoder and address check |
 | Against a real authorization server: sign-in, creating the delegation, the exchange | run for real on 2026-12-16 (browser sign-in with consent, sign-out) |
 
 ## Layout
