@@ -1,5 +1,6 @@
 import { envelope, frames } from "./connect.ts";
 import { AgentboxError, StreamIncompleteError, UnavailableError, errorFromResponse } from "./errors.ts";
+import { CommandStream, Shell, type WebSocketConstructor, WsCall } from "./streams.ts";
 import { type TokenProvider, bearer } from "./tokens.ts";
 import {
   type Agent,
@@ -43,6 +44,11 @@ export interface ClientOptions {
   createRetries?: number;
   /** Allow http:// on a host other than localhost. The token is then sent unencrypted. */
   allowInsecureHttp?: boolean;
+  /**
+   * The WebSocket implementation for shell and executeCommandStream (default:
+   * globalThis.WebSocket, which browsers and Node 22+ have).
+   */
+  WebSocket?: WebSocketConstructor;
 }
 
 /** Per-call options. */
@@ -152,6 +158,7 @@ export class AgentboxClient {
   readonly #token: TokenProvider;
   readonly #fetch: typeof fetch;
   readonly #createRetries: number;
+  readonly #webSocket: WebSocketConstructor | undefined;
 
   constructor(baseUrl: string, token: TokenProvider, options: ClientOptions = {}) {
     if (typeof token !== "function") throw new TypeError("agentbox: a token provider is required");
@@ -159,6 +166,7 @@ export class AgentboxClient {
     this.#token = token;
     this.#fetch = options.fetch ?? globalThis.fetch.bind(globalThis);
     this.#createRetries = Math.max(options.createRetries ?? 3, 0);
+    this.#webSocket = options.WebSocket ?? (globalThis as { WebSocket?: WebSocketConstructor }).WebSocket;
   }
 
   async #post(service: string, method: string, body: BodyInit, contentType: string, signal?: AbortSignal) {
@@ -207,6 +215,11 @@ export class AgentboxClient {
     const response = await this.#post(service, method, envelope(body), "application/connect+json", opts?.signal);
     if (!response.body) throw new StreamIncompleteError();
     return frames(response.body);
+  }
+
+  async #call(method: string, first: Json, opts?: CallOptions): Promise<WsCall> {
+    if (!this.#webSocket) throw new TypeError("agentbox: no WebSocket in this runtime; pass one in ClientOptions");
+    return WsCall.open(this.#webSocket, this.baseUrl, method, await bearer(this.#token), first, opts?.signal);
   }
 
   // Boxes
@@ -275,13 +288,31 @@ export class AgentboxClient {
     await this.#unary("BoxService", "RemoveFiles", { boxId, paths }, opts);
   }
 
-  /** A one-time ticket for a WebSocket client that cannot set headers (the shell, or a port). */
-  async createBoxTicket(boxId: string, purpose: "shell" | "port", port?: number, opts?: CallOptions): Promise<Ticket> {
-    const body: Json = { boxId, purpose: purpose === "port" ? "BOX_TICKET_PURPOSE_PORT" : "BOX_TICKET_PURPOSE_SHELL" };
-    if (purpose === "port") {
-      if (port === undefined) throw new TypeError("agentbox: a port ticket needs a port");
-      body.port = port;
-    }
+  /**
+   * Run a shell command and feed its standard input while it runs. Never retried. `opts.signal`
+   * bounds the whole call. Only environments with the `stdin` capability take it; the others end
+   * the stream with FailedPreconditionError (see isStdinNotSupported): use executeCommand.
+   */
+  async executeCommandStream(
+    boxId: string,
+    req: { command: string; timeoutSeconds?: number },
+    opts?: CallOptions,
+  ): Promise<CommandStream> {
+    const start: Json = { boxId, command: req.command };
+    if (req.timeoutSeconds !== undefined) start.timeout = formatDuration(req.timeoutSeconds);
+    return new CommandStream(await this.#call("ExecuteCommandStream", { start }, opts));
+  }
+
+  /** Open the interactive shell of the box. `opts.signal` bounds the whole session. */
+  async shell(boxId: string, size: { cols?: number; rows?: number } = {}, opts?: CallOptions): Promise<Shell> {
+    const start: Json = { boxId };
+    if (size.cols || size.rows) start.size = { cols: size.cols ?? 0, rows: size.rows ?? 0 };
+    return new Shell(await this.#call("Shell", { start }, opts));
+  }
+
+  /** A one-time ticket for a WebSocket client that cannot set headers, to reach a port of the box. */
+  async createBoxTicket(boxId: string, port: number, opts?: CallOptions): Promise<Ticket> {
+    const body: Json = { boxId, purpose: "BOX_TICKET_PURPOSE_PORT", port };
     const d = await this.#unary("BoxService", "CreateBoxTicket", body, opts);
     return new Ticket(d.url ?? "", parseTime(d.expireTime));
   }

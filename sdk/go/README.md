@@ -37,13 +37,38 @@ A runnable version is in `examples/go/quickstart`.
 
 | Area | Methods |
 | --- | --- |
-| Boxes | `CreateBox`, `GetBox`, `ListBoxes`, `StopBox`, `ExecuteCode`, `ExecuteCommand` (streams), `WriteFiles`, `ReadFiles`, `ListFiles`, `RemoveFiles`, `CreateBoxTicket` |
+| Boxes | `CreateBox`, `GetBox`, `ListBoxes`, `StopBox`, `ExecuteCode`, `ExecuteCommand` (streams), `ExecuteCommandStream` (stdin), `Shell`, `WriteFiles`, `ReadFiles`, `ListFiles`, `RemoveFiles`, `CreateBoxTicket` |
 | Browsers | `StartBrowser`, `GetBrowser`, `ListBrowsers`, `StopBrowser`, `ConnectBrowser`, `CreateBrowserTicket`, `RequestLiveView` |
 | Other | `Search`, `ListAgents`, `InvokeAgent` (stream), `EndConversation`, `ListToolsets` |
 
 `ConnectBrowser` returns the CDP address of agentbox's proxy and the `Header` to send with the
 WebSocket upgrade; use it with any CDP client that can set headers on the upgrade request. For a
 client that cannot, `CreateBrowserTicket` returns a one-time address instead.
+
+`Shell` and `ExecuteCommandStream` are bidirectional calls over Connect over WebSocket, still
+with the standard library only:
+
+```go
+sh, err := ab.Shell(ctx, box.ID, agentbox.ShellOptions{Cols: 120, Rows: 40})
+if err != nil {
+	return err
+}
+defer sh.Close()               // ends the shell
+go io.Copy(sh, os.Stdin)       // Write types into the terminal
+io.Copy(os.Stdout, sh)         // Read returns io.EOF when the shell exited
+
+cmd, err := ab.ExecuteCommandStream(ctx, box.ID, agentbox.ExecuteCommandRequest{Command: "wc -l"})
+if err != nil {
+	return err
+}
+cmd.Write([]byte("a\nb\n"))
+cmd.CloseStdin()               // or cmd.Signal(agentbox.SignalTerm)
+res, err := cmd.Collect()      // agentbox.IsStdinNotSupported(err): use ExecuteCommand
+```
+
+The context bounds the whole call. agentbox ends a stream after an hour, and when its output is
+not read for 30 seconds (`CodeAborted`, the message starts with `slow_reader`). `CreateBoxTicket`
+is for ports only; there is no shell ticket any more.
 
 ## Getting a token
 

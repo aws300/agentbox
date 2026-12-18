@@ -14,6 +14,8 @@ export interface BoxCapabilities {
   executeCommand: boolean;
   files: boolean;
   shell: boolean;
+  /** Whether executeCommandStream can feed a running command. */
+  stdin: boolean;
   /** Ports inside the box that can be reached through the sandbox domain. */
   ports: number[];
 }
@@ -234,6 +236,7 @@ export function box(d: Json): Box {
       executeCommand: !!c.executeCommand,
       files: !!c.files,
       shell: !!c.shell,
+      stdin: !!c.stdin,
       ports: (c.ports ?? []).map(Number),
     },
   };

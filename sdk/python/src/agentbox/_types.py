@@ -82,6 +82,7 @@ class BoxCapabilities:
     execute_command: bool = False
     files: bool = False
     shell: bool = False
+    stdin: bool = False
     ports: tuple[int, ...] = ()
 
     @classmethod
@@ -92,6 +93,7 @@ class BoxCapabilities:
             execute_command=bool(d.get("executeCommand")),
             files=bool(d.get("files")),
             shell=bool(d.get("shell")),
+            stdin=bool(d.get("stdin")),
             ports=tuple(int(p) for p in d.get("ports") or ()),
         )
 

@@ -20,6 +20,8 @@ export {
   UnimplementedError,
 } from "./errors.ts";
 export type { Code } from "./errors.ts";
+export { CommandStream, Shell, isStdinNotSupported } from "./streams.ts";
+export type { WebSocketConstructor } from "./streams.ts";
 export { cachedToken, staticToken } from "./tokens.ts";
 export type { FetchedToken, TokenProvider } from "./tokens.ts";
 export { CDPConnection, Ticket } from "./types.ts";

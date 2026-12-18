@@ -32,6 +32,7 @@ from ._errors import (
     UnavailableError,
     UnimplementedError,
 )
+from ._streams import AsyncCommandStream, AsyncShell, CommandStream, Shell, is_stdin_not_supported
 from ._tokens import AsyncCachedToken, AsyncTokenProvider, CachedToken, StaticToken, TokenProvider
 from ._types import (
     Agent,
@@ -64,7 +65,9 @@ __all__ = [
     "AsyncAgentStream",
     "AsyncCachedToken",
     "AsyncClient",
+    "AsyncCommandStream",
     "AsyncExecStream",
+    "AsyncShell",
     "AsyncTokenProvider",
     "Box",
     "BoxCapabilities",
@@ -72,6 +75,7 @@ __all__ = [
     "CDPConnection",
     "CachedToken",
     "Client",
+    "CommandStream",
     "ExecEvent",
     "ExecExit",
     "ExecResult",
@@ -85,6 +89,7 @@ __all__ = [
     "PermissionDeniedError",
     "ResourceExhaustedError",
     "SearchResult",
+    "Shell",
     "StaticToken",
     "StreamIncompleteError",
     "Ticket",
@@ -94,4 +99,5 @@ __all__ = [
     "UnavailableError",
     "UnimplementedError",
     "__version__",
+    "is_stdin_not_supported",
 ]

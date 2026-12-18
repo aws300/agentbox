@@ -91,13 +91,19 @@ func (f *frames) next() ([]byte, error) {
 
 	f.done = true
 
+	return nil, endOfStream(data)
+}
+
+// endOfStream reads the end-of-stream message of a call: io.EOF, or the error the server
+// ended the call with.
+func endOfStream(data []byte) error {
 	var end endStream
 	if err := json.Unmarshal(data, &end); err != nil {
-		return nil, fmt.Errorf("agentbox: decode end of stream: %w", err)
+		return fmt.Errorf("agentbox: decode end of stream: %w", err)
 	}
 
 	if end.Error == nil {
-		return nil, io.EOF
+		return io.EOF
 	}
 
 	e := &Error{Code: end.Error.code(), HTTPStatus: http.StatusOK, Message: end.Error.Message}
@@ -111,14 +117,21 @@ func (f *frames) next() ([]byte, error) {
 		}
 	}
 
-	return nil, e
+	return e
 }
 
 func (f *frames) close() error { return f.body.Close() }
 
+// source is where the messages of a stream come from: the body of a server-streaming call
+// (frames) or a bidirectional call (wsCall).
+type source interface {
+	next() ([]byte, error)
+	close() error
+}
+
 // stream is the common part of ExecStream and AgentStream.
 type stream[T any] struct {
-	f      frames
+	f      source
 	decode func([]byte) (T, error)
 	cur    T
 	err    error

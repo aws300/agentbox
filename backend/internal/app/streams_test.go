@@ -474,6 +474,10 @@ func TestBoxStreams(t *testing.T) {
 		}
 	})
 
+	t.Run("the SDKs", func(t *testing.T) {
+		sdkStreams(t, base, alice, b.id)
+	})
+
 	t.Run("a caller that stops reading", func(t *testing.T) {
 		slowReader(t, base, alice, b.id)
 	})
@@ -531,6 +535,62 @@ func TestBoxStreams(t *testing.T) {
 		if err == nil || res == nil || res.StatusCode != http.StatusNotFound {
 			t.Errorf("a Connect upgrade on a sandbox host: %v", err)
 		}
+	})
+}
+
+// sdkStreams runs the live stream test of each SDK of this repository against
+// the server of the test: their own clients, over the same WebSocket calls.
+// The Go one always runs. The Python one needs an interpreter that has the
+// SDK's dependencies (AGENTBOX_SDK_PYTHON names it), the TypeScript one a
+// node that runs TypeScript and has a WebSocket (24 or later).
+func sdkStreams(t *testing.T, base, token, boxID string) {
+	t.Helper()
+
+	sdk, err := filepath.Abs(filepath.Join("..", "..", "..", "sdk"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env := append(os.Environ(), "AGENTBOX_URL="+base, "AGENTBOX_TOKEN="+token, "AGENTBOX_BOX_ID="+boxID)
+
+	run := func(t *testing.T, dir, pass string, name string, args ...string) {
+		t.Helper()
+
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+		defer cancel()
+
+		cmd := exec.CommandContext(ctx, name, args...)
+		cmd.Dir = filepath.Join(sdk, dir)
+		cmd.Env = env
+
+		out, err := cmd.CombinedOutput()
+		// A skipped test also exits with zero: the output must name a pass.
+		if err != nil || !strings.Contains(string(out), pass) {
+			t.Errorf("%s %v: %v\n%s", name, args, err, out)
+		}
+	}
+
+	t.Run("go", func(t *testing.T) {
+		run(t, "go", "--- PASS: TestLiveStreams", "go", "test", "-count=1", "-v", "-run", "^TestLiveStreams$", ".")
+	})
+
+	t.Run("python", func(t *testing.T) {
+		python := os.Getenv("AGENTBOX_SDK_PYTHON")
+		if python == "" {
+			t.Skip("AGENTBOX_SDK_PYTHON is not set")
+		}
+
+		run(t, "python", "1 passed", python, "-m", "pytest", "-q", "-k", "test_live_streams", "tests/test_streams.py")
+	})
+
+	t.Run("typescript", func(t *testing.T) {
+		probe := "process.exit(typeof WebSocket === 'function' && +process.versions.node.split('.')[0] >= 24 ? 0 : 1)"
+		if exec.CommandContext(t.Context(), "node", "-e", probe).Run() != nil {
+			t.Skip("no node 24 or later")
+		}
+
+		run(t, "typescript", "# pass 1", "node", "--test", "--test-reporter=tap",
+			"--test-name-pattern=^live streams$", "test/streams.test.ts")
 	})
 }
 

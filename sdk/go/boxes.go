@@ -31,9 +31,12 @@ type BoxCapabilities struct {
 	ExecuteCode    bool `json:"executeCode"`
 	ExecuteCommand bool `json:"executeCommand"`
 	Files          bool `json:"files"`
-	Shell          bool `json:"shell"`
+	// Shell: the box has an interactive shell (Client.Shell).
+	Shell bool `json:"shell"`
 	// Ports inside the box that can be reached through the sandbox domain.
 	Ports []int32 `json:"ports"`
+	// Stdin: a running command can be fed standard input (Client.ExecuteCommandStream).
+	Stdin bool `json:"stdin"`
 }
 
 // CreateBoxRequest selects an environment by name. Nothing else about a box can be chosen by
@@ -221,7 +224,7 @@ func (c *Client) exec(ctx context.Context, method string, in any) (*ExecStream, 
 		return nil, err
 	}
 
-	return &ExecStream{s: stream[ExecEvent]{f: frames{body: body}, decode: decodeExec}}, nil
+	return &ExecStream{s: stream[ExecEvent]{f: &frames{body: body}, decode: decodeExec}}, nil
 }
 
 // ExecuteCodeRequest runs code in the box's stateful interpreter.
@@ -390,34 +393,21 @@ func (c *Client) RemoveFiles(ctx context.Context, boxID string, paths []string) 
 	}{boxID, paths}, nil)
 }
 
-// TicketPurpose is what a box ticket may be used for.
-type TicketPurpose string
-
-// Ticket purposes.
-const (
-	// TicketShell is for the interactive shell WebSocket, /v1/boxes/{box_id}/shell.
-	TicketShell TicketPurpose = "BOX_TICKET_PURPOSE_SHELL"
-	// TicketPort is for a port inside the box, served from the sandbox domain.
-	TicketPort TicketPurpose = "BOX_TICKET_PURPOSE_PORT"
-)
-
 type ticketResponse struct {
 	URL        string    `json:"url"`
 	CDPURL     string    `json:"cdpUrl"`
 	ExpireTime time.Time `json:"expireTime"`
 }
 
-// CreateBoxTicket issues a one-time ticket for a WebSocket client that cannot set an
-// Authorization header. port is required for TicketPort and ignored otherwise.
-func (c *Client) CreateBoxTicket(ctx context.Context, boxID string, purpose TicketPurpose, port int) (*Ticket, error) {
+// CreateBoxTicket issues a one-time ticket for a port inside the box, served from the sandbox
+// domain, for a page that cannot set an Authorization header. The interactive shell needs no
+// ticket: see Shell.
+func (c *Client) CreateBoxTicket(ctx context.Context, boxID string, port int) (*Ticket, error) {
 	in := struct {
-		BoxID   string        `json:"boxId"`
-		Purpose TicketPurpose `json:"purpose"`
-		Port    int           `json:"port,omitempty"`
-	}{boxID, purpose, 0}
-	if purpose == TicketPort {
-		in.Port = port
-	}
+		BoxID   string `json:"boxId"`
+		Purpose string `json:"purpose"`
+		Port    int    `json:"port"`
+	}{boxID, "BOX_TICKET_PURPOSE_PORT", port}
 
 	var out ticketResponse
 	if err := c.unary(ctx, "BoxService", "CreateBoxTicket", in, &out); err != nil {

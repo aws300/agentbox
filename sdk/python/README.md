@@ -1,12 +1,13 @@
 # agentbox Python SDK
 
 A thin client for agentbox: it gets an access token from a function you provide and calls the
-agentbox API with it. Sync and async clients, `httpx` as the only dependency, Python 3.10 or
+agentbox API with it. Sync and async clients, `httpx` as the only required dependency (`websockets` for the two bidirectional calls), Python 3.10 or
 later. It has no login, stores nothing on disk, and no method takes a user, organisation or
 tenant: the caller is whoever the token names.
 
 ```sh
 pip install ./sdk/python          # from a checkout of this repository
+pip install './sdk/python[streams]'   # with shell() and execute_command_stream() (adds websockets)
 ```
 
 ## Quickstart
@@ -33,7 +34,7 @@ are in `examples/python/`.
 
 | Area | Methods |
 | --- | --- |
-| Boxes | `create_box`, `get_box`, `list_boxes`, `stop_box`, `execute_code`, `execute_command` (streams), `write_files`, `read_files`, `list_files`, `remove_files`, `create_box_ticket` |
+| Boxes | `create_box`, `get_box`, `list_boxes`, `stop_box`, `execute_code`, `execute_command` (streams), `execute_command_stream` (stdin), `shell`, `write_files`, `read_files`, `list_files`, `remove_files`, `create_box_ticket` |
 | Browsers | `start_browser`, `get_browser`, `list_browsers`, `stop_browser`, `connect_browser`, `create_browser_ticket`, `request_live_view` |
 | Other | `search`, `list_agents`, `invoke_agent` (stream), `end_conversation`, `list_toolsets` |
 
@@ -74,6 +75,28 @@ ab = agentbox.Client("https://agentbox.example.com", agentbox.CachedToken(fetch,
 ```
 
 `AsyncCachedToken` does the same with a coroutine function for `AsyncClient`.
+
+## Shell and standard input
+
+`shell` and `execute_command_stream` are bidirectional calls over Connect over WebSocket. They
+need the `streams` extra and do not go through `httpx` (pass `websocket_options=` for a proxy or a
+custom CA).
+
+```python
+with ab.shell(box.box_id, cols=120, rows=40) as sh:
+    sh.write("ls\nexit\n")
+    for data in sh:               # bytes; ends when the shell exited
+        print(data.decode(errors="replace"), end="")
+
+with ab.execute_command_stream(box.box_id, "wc -l") as cmd:
+    cmd.write("a\nb\n")
+    cmd.close_stdin()             # or cmd.signal("term")
+    print(cmd.collect().stdout)   # agentbox.is_stdin_not_supported(err): use execute_command
+```
+
+agentbox ends a stream after an hour, and when its output is not read for 30 seconds (code
+`aborted`, the message starts with `slow_reader`). `create_box_ticket(box_id, port)` is for ports
+only; there is no shell ticket any more.
 
 ## Errors
 

@@ -42,7 +42,6 @@ LANGUAGES = {
     "javascript": "LANGUAGE_JAVASCRIPT",
     "typescript": "LANGUAGE_TYPESCRIPT",
 }
-TICKET_PURPOSES = {"shell": "BOX_TICKET_PURPOSE_SHELL", "port": "BOX_TICKET_PURPOSE_PORT"}
 
 
 def check_base_url(base_url: str, allow_insecure_http: bool) -> str:
@@ -242,18 +241,11 @@ def remove_files(box_id: str, paths: Iterable[str]) -> Call[None]:
     return Call("BoxService", "RemoveFiles", {"boxId": box_id, "paths": list(paths)})
 
 
-def create_box_ticket(box_id: str, purpose: str, port: int | None) -> Call[Ticket]:
-    if purpose not in TICKET_PURPOSES:
-        raise ValueError(f"purpose must be one of {sorted(TICKET_PURPOSES)}")
-    body: dict[str, Any] = {"boxId": box_id, "purpose": TICKET_PURPOSES[purpose]}
-    if purpose == "port":
-        if port is None:
-            raise ValueError("a port ticket needs a port")
-        body["port"] = port
+def create_box_ticket(box_id: str, port: int) -> Call[Ticket]:
     return Call(
         "BoxService",
         "CreateBoxTicket",
-        body,
+        {"boxId": box_id, "purpose": "BOX_TICKET_PURPOSE_PORT", "port": port},
         lambda d: Ticket(url=d.get("url", ""), expire_time=parse_time(d.get("expireTime"))),
     )
 

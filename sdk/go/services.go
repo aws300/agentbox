@@ -204,7 +204,7 @@ func (c *Client) InvokeAgent(ctx context.Context, name string, req InvokeAgentRe
 		return nil, err
 	}
 
-	return &AgentStream{s: stream[AgentEvent]{f: frames{body: body}, decode: decodeAgent}}, nil
+	return &AgentStream{s: stream[AgentEvent]{f: &frames{body: body}, decode: decodeAgent}}, nil
 }
 
 // Toolset is a named set of tools (AgentCore Gateway). Its tools are called over MCP at

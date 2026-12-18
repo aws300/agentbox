@@ -34,7 +34,7 @@ example is in `examples/typescript/`.
 
 | Area | Methods |
 | --- | --- |
-| Boxes | `createBox`, `getBox`, `listBoxes`, `stopBox`, `executeCode`, `executeCommand` (streams), `writeFiles`, `readFiles`, `listFiles`, `removeFiles`, `createBoxTicket` |
+| Boxes | `createBox`, `getBox`, `listBoxes`, `stopBox`, `executeCode`, `executeCommand` (streams), `executeCommandStream` (stdin), `shell`, `writeFiles`, `readFiles`, `listFiles`, `removeFiles`, `createBoxTicket` |
 | Browsers | `startBrowser`, `getBrowser`, `listBrowsers`, `stopBrowser`, `connectBrowser`, `createBrowserTicket`, `requestLiveView` |
 | Other | `search`, `listAgents`, `invokeAgent` (stream), `endConversation`, `listToolsets` |
 
@@ -75,6 +75,31 @@ const tokens = cachedToken(async () => {
 ```
 
 In a browser, keep the token in memory only; do not put it in `localStorage`.
+
+## Shell and standard input
+
+`shell` and `executeCommandStream` are bidirectional calls over Connect over WebSocket. They use
+the standard `WebSocket` (browsers, Node 22 or later; on Node 20 pass one as
+`ClientOptions.WebSocket`). In a browser the page must be served by the agentbox host or its origin
+must be listed in the deployment (`apis.webSocket.allowedOrigins`).
+
+```ts
+const sh = await ab.shell(box.boxId, { cols: 120, rows: 40 });
+sh.write("ls\nexit\n");
+const text = new TextDecoder();
+for await (const data of sh) process.stdout.write(text.decode(data, { stream: true })); // ends when the shell exited
+sh.close();
+
+const cmd = await ab.executeCommandStream(box.boxId, { command: "wc -l" });
+cmd.write("a\nb\n");
+cmd.closeStdin(); // or cmd.signal("term")
+console.log((await cmd.collect()).stdout); // isStdinNotSupported(err): use executeCommand
+```
+
+`opts.signal` bounds the whole call. agentbox ends a stream after an hour, and when its output is
+not read for 30 seconds (code `aborted`, the message has `slow_reader`). The standard WebSocket
+does not say why a handshake failed: a refused one is an `AgentboxError` with code `unavailable`.
+`createBoxTicket(boxId, port)` is for ports only; there is no shell ticket any more.
 
 ## Errors
 

@@ -16,7 +16,8 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=8"]
+streams = ["websockets>=14,<18"]
+test = ["pytest>=8", "websockets>=14,<18"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/agentbox"]

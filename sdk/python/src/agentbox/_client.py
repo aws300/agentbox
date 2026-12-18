@@ -13,6 +13,7 @@ from typing import Any, Generic, TypeVar
 import httpx
 
 from . import _protocol as p
+from . import _streams as s
 from ._errors import AgentboxError, StreamIncompleteError, UnavailableError, error_from_response
 from ._tokens import AsyncTokenProvider, TokenProvider
 from ._types import (
@@ -202,8 +203,10 @@ class _Base:
         create_retries: int,
         user_agent: str | None,
         allow_insecure_http: bool,
+        websocket_options: Mapping[str, Any] | None,
     ) -> None:
         self.base_url = p.check_base_url(base_url, allow_insecure_http)
+        self._ws_options = dict(websocket_options or {})
         self._create_retries = max(create_retries, 0)
         self._user_agent = f"{user_agent} {_USER_AGENT}" if user_agent else _USER_AGENT
 
@@ -253,6 +256,8 @@ class Client(_Base):
         user_agent: an application name prefixed to the User-Agent header.
         allow_insecure_http: allow ``http://`` on a host other than localhost. The token is then
             sent unencrypted.
+        websocket_options: extra arguments for ``websockets`` ``connect`` (``ssl``, ``proxy``),
+            used by ``shell`` and ``execute_command_stream``, which do not go through httpx.
 
     The client identifies nobody: whoever the token names is the caller.
     """
@@ -266,8 +271,9 @@ class Client(_Base):
         create_retries: int = 3,
         user_agent: str | None = None,
         allow_insecure_http: bool = False,
+        websocket_options: Mapping[str, Any] | None = None,
     ) -> None:
-        super().__init__(base_url, create_retries, user_agent, allow_insecure_http)
+        super().__init__(base_url, create_retries, user_agent, allow_insecure_http, websocket_options)
         if not callable(token):
             raise TypeError("token must be a callable that returns an access token")
         self._token = token
@@ -347,9 +353,29 @@ class Client(_Base):
     def remove_files(self, box_id: str, paths: Iterable[str]) -> None:
         self._unary(p.remove_files(box_id, paths))
 
-    def create_box_ticket(self, box_id: str, purpose: str = "shell", *, port: int | None = None) -> Ticket:
-        """A one-time ticket ("shell" or "port") for a WebSocket client that cannot set headers."""
-        return self._unary(p.create_box_ticket(box_id, purpose, port))
+    def execute_command_stream(
+        self, box_id: str, command: str, *, timeout: timedelta | float | None = None
+    ) -> s.CommandStream:
+        """Run a shell command and feed its standard input while it runs. Never retried.
+
+        Only environments with the ``stdin`` capability take it; the others end the stream with
+        ``FailedPreconditionError`` (see ``is_stdin_not_supported``): use ``execute_command``.
+        Needs ``agentbox[streams]``.
+        """
+        first = s.command_start(box_id, command, timeout)
+        return s.CommandStream(self._call("ExecuteCommandStream", first))
+
+    def shell(self, box_id: str, *, cols: int | None = None, rows: int | None = None) -> s.Shell:
+        """Open the interactive shell of the box. Needs ``agentbox[streams]``."""
+        return s.Shell(self._call("Shell", s.shell_start(box_id, cols, rows)))
+
+    def _call(self, method: str, first: dict[str, Any]) -> Any:
+        return s.open_call(self.base_url, method, self._auth(), first, self._user_agent, self._ws_options)
+
+    def create_box_ticket(self, box_id: str, port: int) -> Ticket:
+        """A one-time ticket for a WebSocket client that cannot set headers, to reach a port of
+        the box."""
+        return self._unary(p.create_box_ticket(box_id, port))
 
     # Browsers
 
@@ -432,8 +458,9 @@ class AsyncClient(_Base):
         create_retries: int = 3,
         user_agent: str | None = None,
         allow_insecure_http: bool = False,
+        websocket_options: Mapping[str, Any] | None = None,
     ) -> None:
-        super().__init__(base_url, create_retries, user_agent, allow_insecure_http)
+        super().__init__(base_url, create_retries, user_agent, allow_insecure_http, websocket_options)
         if not callable(token):
             raise TypeError("token must be a callable that returns an access token")
         self._token = token
@@ -513,8 +540,23 @@ class AsyncClient(_Base):
     async def remove_files(self, box_id: str, paths: Iterable[str]) -> None:
         await self._unary(p.remove_files(box_id, paths))
 
-    async def create_box_ticket(self, box_id: str, purpose: str = "shell", *, port: int | None = None) -> Ticket:
-        return await self._unary(p.create_box_ticket(box_id, purpose, port))
+    async def execute_command_stream(
+        self, box_id: str, command: str, *, timeout: timedelta | float | None = None
+    ) -> s.AsyncCommandStream:
+        """See ``Client.execute_command_stream``."""
+        first = s.command_start(box_id, command, timeout)
+        return s.AsyncCommandStream(await self._call("ExecuteCommandStream", first))
+
+    async def shell(self, box_id: str, *, cols: int | None = None, rows: int | None = None) -> s.AsyncShell:
+        """See ``Client.shell``."""
+        return s.AsyncShell(await self._call("Shell", s.shell_start(box_id, cols, rows)))
+
+    async def _call(self, method: str, first: dict[str, Any]) -> Any:
+        auth = await self._auth()
+        return await s.open_async_call(self.base_url, method, auth, first, self._user_agent, self._ws_options)
+
+    async def create_box_ticket(self, box_id: str, port: int) -> Ticket:
+        return await self._unary(p.create_box_ticket(box_id, port))
 
     async def start_browser(
         self, environment: str | None = None, *, name: str | None = None, profile: str | None = None
