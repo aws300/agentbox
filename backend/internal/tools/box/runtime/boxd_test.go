@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -372,6 +374,105 @@ func TestBoxdWithoutARecordedEndpoint(t *testing.T) {
 
 	if len(ac.invokes) != 1 || s.Record.Downstream[keyEndpoint] != testEndpoint {
 		t.Fatalf("invokes %d, endpoint %q", len(ac.invokes), s.Record.Downstream[keyEndpoint])
+	}
+}
+
+// A shell at which nothing is typed and that prints nothing stays open: the
+// session endpoint closes a WebSocket that carried no message for a minute,
+// normally, which looked like the shell had exited. The backend sends a
+// message the daemon ignores often enough.
+func TestBoxdShellStaysOpenWhileSilent(t *testing.T) {
+	t.Parallel()
+
+	const idle = 300 * time.Millisecond
+
+	open := func(t *testing.T, keepAlive time.Duration) (box.ShellConn, *fakeEndpoint) {
+		t.Helper()
+
+		b, _, ep, s, _ := newBoxd(t, nil)
+		b.shellKeepAlive = keepAlive
+		ep.shellIdle = idle
+
+		if err := b.Start(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+
+		conn, err := b.Shell(t.Context(), s, box.TermSize{Cols: 80, Rows: 24})
+		if err != nil {
+			t.Fatalf("Shell: %v", err)
+		}
+
+		t.Cleanup(func() { _ = conn.Close() })
+
+		buf := make([]byte, 64)
+		if n, rerr := conn.Read(buf); rerr != nil || string(buf[:n]) != "size 80x24\n" {
+			t.Fatalf("greeting %q, %v", buf[:n], rerr)
+		}
+
+		return conn, ep
+	}
+
+	// Without the message the endpoint ends it, and it reads as an exit:
+	// what was seen on the deployment.
+	conn, _ := open(t, 0)
+
+	if _, err := conn.Read(make([]byte, 8)); !errors.Is(err, io.EOF) {
+		t.Fatalf("a silent shell without keep-alive: %v, want the endpoint's clean close", err)
+	}
+
+	// With it the shell outlives several idle limits, and still works.
+	conn, ep := open(t, idle/4)
+	got := make(chan error, 1)
+
+	go func() {
+		buf := make([]byte, 64)
+
+		n, err := conn.Read(buf)
+		if err == nil && string(buf[:n]) != "ls\n" {
+			err = fmt.Errorf("read %q: the keep-alive reached the terminal", buf[:n])
+		}
+
+		got <- err
+	}()
+
+	select {
+	case err := <-got:
+		t.Fatalf("the silent shell ended or printed: %v", err)
+	case <-time.After(4 * idle):
+	}
+
+	if _, err := conn.Write([]byte("ls\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := <-got; err != nil {
+		t.Fatal(err)
+	}
+
+	ep.mu.Lock()
+	ignored := slices.Clone(ep.shellIgnored)
+	ep.mu.Unlock()
+
+	if len(ignored) < 4 || ignored[0] != `{"type":"keepalive"}` {
+		t.Fatalf("keep-alive messages: %q", ignored)
+	}
+
+	// Closing ends the keep-alive with the connection.
+	_ = conn.Close()
+
+	time.Sleep(idle)
+
+	ep.mu.Lock()
+	after := len(ep.shellIgnored)
+	ep.mu.Unlock()
+
+	time.Sleep(idle)
+
+	ep.mu.Lock()
+	defer ep.mu.Unlock()
+
+	if len(ep.shellIgnored) != after {
+		t.Fatal("keep-alive messages after the shell was closed")
 	}
 }
 

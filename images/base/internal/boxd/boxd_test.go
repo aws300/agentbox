@@ -832,6 +832,19 @@ func TestShellOverWebSocket(t *testing.T) {
 		t.Fatalf("output %q", out)
 	}
 
+	// A text frame of another type changes nothing: agentbox sends
+	// {"type":"keepalive"} to a silent shell so that the session endpoint
+	// does not close the connection as idle.
+	if werr := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"keepalive"}`)); werr != nil {
+		t.Fatal(werr)
+	}
+
+	write("stty size; echo ma''rk2\n")
+
+	if out = readUntil("mark2"); !strings.Contains(out, "20 90") || strings.Contains(out, "keepalive") {
+		t.Fatalf("after a keep-alive message: %q", out)
+	}
+
 	if werr := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"resize","cols":120,"rows":40}`)); werr != nil {
 		t.Fatal(werr)
 	}

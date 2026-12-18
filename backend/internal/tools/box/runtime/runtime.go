@@ -92,7 +92,10 @@ type Backend struct {
 	allowHTTP bool
 	// readyWait is how long Start waits for the daemon to answer.
 	readyWait time.Duration
-	now       func() time.Time
+	// shellKeepAlive is how often an open shell sends a message that means
+	// nothing to the daemon (boxd.go, shellConn.keepAlive).
+	shellKeepAlive time.Duration
+	now            func() time.Time
 }
 
 // Option configures a Backend.
@@ -110,15 +113,23 @@ func WithReadyWait(d time.Duration) Option {
 	return func(b *Backend) { b.readyWait = d }
 }
 
+// WithShellKeepAlive sets how often an open shell sends its keep-alive
+// message to the daemon. Default 20 s; the session endpoint closes a
+// WebSocket that carried nothing for 60 s.
+func WithShellKeepAlive(d time.Duration) Option {
+	return func(b *Backend) { b.shellKeepAlive = d }
+}
+
 // New returns the Runtime v2 backend. relay mints the tokens for runtimes
 // with JWT inbound authentication and for pass_identity; it may be nil when
 // no environment uses either.
 func New(relay core.Relay, opts ...Option) box.Backend {
 	b := &Backend{
-		relay:     relay,
-		agentCore: newSDKClient,
-		readyWait: 30 * time.Second,
-		now:       time.Now,
+		relay:          relay,
+		agentCore:      newSDKClient,
+		readyWait:      30 * time.Second,
+		shellKeepAlive: defaultShellKeepAlive,
+		now:            time.Now,
 	}
 
 	for _, opt := range opts {

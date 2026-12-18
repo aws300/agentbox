@@ -132,8 +132,9 @@ quota and costs money.
   other conversations. If your agent runs more than one task for a user, stop by the ids you
   kept (or name your boxes with a prefix per task and filter the list by it). Conversations are
   not listed: keep the handle.
-- **What counts as use.** A box: every call, a command for as long as it runs, input and output
-  on its shell, a request to one of its ports and the response while it is being read. A
+- **What counts as use.** A box: every call, a command for as long as it runs, a shell for
+  as long as it is open (also while nothing is typed or printed), a request to one of its ports
+  and the response while it is being read. A
   browser: asking for its address or a ticket, opening or asking for Live View, and what your
   CDP client sends. An open CDP connection on which the client sends nothing is not use, and
   neither is what a page does by itself. An open view page is use: it sends a heartbeat every

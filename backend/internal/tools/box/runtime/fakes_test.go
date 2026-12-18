@@ -189,6 +189,11 @@ type fakeEndpoint struct {
 	files    map[string][]byte
 	// gone makes the proxy answer 404 SessionNotFound.
 	gone bool
+	// shellIdle, when set, closes a shell that received no message for that
+	// long; shellIgnored are the text frames a shell received that boxd
+	// does not act on.
+	shellIdle    time.Duration
+	shellIgnored []string
 	// replaced makes the daemon answer as the one of a new session that
 	// AgentCore started under the same address: never initialised.
 	replaced bool
@@ -494,10 +499,35 @@ func (f *fakeEndpoint) serveShell(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	_ = conn.Write(ctx, websocket.MessageBinary, []byte("size "+r.URL.Query().Get("cols")+"x"+r.URL.Query().Get("rows")+"\n"))
 
+	f.mu.Lock()
+	idle := f.shellIdle
+	f.mu.Unlock()
+
+	// The session endpoint of AgentCore: a WebSocket that carried no message
+	// for a while is closed, and closed normally.
+	var quiet *time.Timer
+	if idle > 0 {
+		quiet = time.AfterFunc(idle, func() { _ = conn.Close(websocket.StatusNormalClosure, "") })
+		defer quiet.Stop()
+	}
+
 	for {
 		typ, data, err := conn.Read(ctx)
 		if err != nil {
 			return
+		}
+
+		if quiet != nil {
+			quiet.Reset(idle)
+		}
+
+		// boxd acts on no text frame but a resize.
+		if typ == websocket.MessageText && !strings.Contains(string(data), `"resize"`) {
+			f.mu.Lock()
+			f.shellIgnored = append(f.shellIgnored, string(data))
+			f.mu.Unlock()
+
+			continue
 		}
 
 		if typ == websocket.MessageText {

@@ -276,6 +276,61 @@ func TestLongCommandKeepsTheBoxActive(t *testing.T) {
 	}
 }
 
+// An open shell on which nothing is typed or printed keeps its box: somebody
+// is attached. Idle counts from the moment the shell is closed, and an
+// abandoned box is then stopped as before.
+func TestSilentShellKeepsTheBoxActive(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	r := NewReaper(f.svc)
+	sh := newPipeShell()
+	f.rt.shell = func() ShellConn { return sh }
+	// Three seconds: activity is then recorded every second.
+	b := mustCreate(t, f, "a", CreateRequest{Environment: "tools", IdleTimeout: 3 * time.Second})
+
+	conn, err := f.svc.Shell(f.ctx("a"), b.ID, TermSize{Cols: 80, Rows: 24})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// "Five seconds" of an open terminal with no traffic at all.
+	for range 2 {
+		f.clock.Add(2500 * time.Millisecond)
+		time.Sleep(1200 * time.Millisecond) // a touch tick
+
+		if n := sweep(t, r); n != 0 {
+			t.Fatalf("the reaper handled %d records under an open shell", n)
+		}
+	}
+
+	if sh.reads.Load() != 0 || len(sh.in) != 0 {
+		t.Fatal("the test's shell was not silent")
+	}
+
+	if err = conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Closing twice is harmless.
+	_ = conn.Close()
+
+	// Idle counts from the close.
+	f.clock.Add(2 * time.Second)
+	sweep(t, r)
+
+	if f.record(t, "a", b.ID).State != core.StateReady {
+		t.Fatal("idle was not counted from the close of the shell")
+	}
+
+	f.clock.Add(2 * time.Second)
+	sweep(t, r)
+
+	if f.record(t, "a", b.ID).State != core.StateStopped {
+		t.Fatal("the box was not stopped after its shell was closed and it went idle")
+	}
+}
+
 type chunked struct {
 	chunks int
 	each   func()

@@ -556,6 +556,11 @@ func (s *Service) Shell(ctx context.Context, boxID string, size TermSize) (Shell
 	}
 
 	sh := &activeShell{ShellConn: conn, mark: s.marker(t.sess.Record)}
+	// An open shell is use of the box, also while nothing is typed or
+	// printed: somebody is attached to it. The box is not stopped as idle
+	// under an open terminal; its idle time starts when the shell is closed,
+	// which is at the latest when the stream reaches its maximum age.
+	sh.attached = s.keepActive(context.WithoutCancel(ctx), t.sess.Record)
 	// Closing the connection is what ends a read on it.
 	sh.watch = s.watchEnd(t.sess.Record, func() { _ = conn.Close() })
 
@@ -730,6 +735,9 @@ type activeShell struct {
 
 	mark  func()
 	watch *endWatch
+	// attached ends the activity an open shell counts as.
+	attached func()
+	closed   sync.Once
 }
 
 // Read returns what the shell prints. When the shell ends because its box
@@ -750,6 +758,7 @@ func (c *activeShell) Read(p []byte) (int, error) {
 // Close ends the shell and the watch on its box.
 func (c *activeShell) Close() error {
 	c.watch.once.Do(func() { close(c.watch.done) })
+	c.closed.Do(c.attached)
 
 	return c.ShellConn.Close() //nolint:wrapcheck // a transparent wrapper
 }

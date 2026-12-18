@@ -867,8 +867,51 @@ func (b *Backend) Shell(ctx context.Context, s box.Session, size box.TermSize) (
 	conn.SetReadLimit(1 << 20)
 
 	sctx, cancel := context.WithCancel(context.Background())
+	c := &shellConn{conn: conn, ctx: sctx, cancel: cancel}
 
-	return &shellConn{conn: conn, ctx: sctx, cancel: cancel}, nil
+	go c.keepAlive(b.shellKeepAlive)
+
+	return c, nil
+}
+
+// defaultShellKeepAlive is well inside the 60 s after which the session
+// endpoint closes a WebSocket that carried no message.
+const defaultShellKeepAlive = 20 * time.Second
+
+// shellKeepAliveMessage is a text frame of a type the daemon does not know.
+// boxd reads text frames as controls and acts only on "resize", so this one
+// changes nothing in the box: no input, no output, no size.
+var shellKeepAliveMessage = []byte(`{"type":"keepalive"}`)
+
+// keepAlive sends a message to the daemon every interval until the
+// connection ends.
+//
+// The session endpoint of AgentCore closes a WebSocket on which no message
+// went either way for 60 s, and closes it normally: a shell at a prompt
+// nobody types at looked exactly like a shell that had exited. A message
+// from this side is what was measured to keep the connection (a resize every
+// 20 s did). It is a message and not a WebSocket ping because that is the
+// kind of traffic that was measured.
+func (c *shellConn) keepAlive(every time.Duration) {
+	if every <= 0 {
+		return
+	}
+
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-tick.C:
+		}
+
+		if c.conn.Write(c.ctx, websocket.MessageText, shellKeepAliveMessage) != nil {
+			// The connection is over; Read reports how.
+			return
+		}
+	}
 }
 
 // shellConn is box.ShellConn over the daemon's WebSocket: binary frames are
