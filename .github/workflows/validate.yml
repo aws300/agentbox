@@ -34,7 +34,7 @@ env:
 jobs:
   go:
     name: Go ${{ matrix.module }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -92,7 +92,7 @@ jobs:
 
   proto:
     name: Proto lint, breaking & generated code
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -147,7 +147,7 @@ jobs:
 
   frontend:
     name: Viewer frontend typecheck, test, build & gates
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     defaults:
       run:
         working-directory: viewer/frontend
@@ -182,7 +182,7 @@ jobs:
 
   sdk-python:
     name: Python SDK test
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     defaults:
       run:
         working-directory: sdk/python
@@ -203,7 +203,7 @@ jobs:
 
   sdk-typescript:
     name: TypeScript SDK typecheck, test & build
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     defaults:
       run:
         working-directory: sdk/typescript
@@ -233,7 +233,7 @@ jobs:
 
   helm:
     name: Helm lint & render
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -304,7 +304,7 @@ jobs:
 
   deploy-assets:
     name: CloudFormation & scripts
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:

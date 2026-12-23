@@ -43,7 +43,7 @@ concurrency:
 jobs:
   deploy:
     name: Deploy to ${{ inputs.environment }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     environment: ${{ inputs.environment }}
     env:
       SOURCE_SHA: ${{ inputs.sha || github.sha }}

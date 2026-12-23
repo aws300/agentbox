@@ -44,7 +44,7 @@ jobs:
   images:
     name: Image ${{ matrix.name }}
     needs: validate
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
       packages: write
@@ -122,7 +122,7 @@ jobs:
   chart:
     name: Helm chart
     needs: validate
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
       packages: write
