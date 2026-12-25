@@ -23,19 +23,13 @@ the design, and the known gaps).
 | Path | What it is |
 | --- | --- |
 | `protos/agentbox/v1/` | The public API. The source of truth; `backend/pkg/pb` is generated from it |
-| `backend/` | The service (Go, on `github.com/ti/common-go`). `cmd/server`, wiring in `internal/app` |
+| `backend/` | The service (Go, on `github.com/ti/common-go`). `cmd/server`, wiring in `internal/app`. Package map: `CONTRIBUTING.md`, "Inside `backend/`" |
 | `backend/internal/core` | The contracts every package is written against. Capabilities depend on it and on `internal/config`, never on each other |
-| `backend/internal/{identity,authz,audit,relay,awscreds,state}` | Token verification, scope table and Cedar, audit, KMS re-signing, per-principal AWS sessions, the Redis and memory stores |
-| `backend/internal/tools/{box,browser,search,toolset,agent}` | One directory per capability. `box/codeinterpreter` and `box/runtime` are the two box backends |
-| `backend/internal/entry/{mcp,a2a,ports,e2b}` | One directory per entrance that is not generated from the protos |
-| `backend/configs/` | `config.yaml` (listeners, Redis), `agentbox.yaml` (issuers, policy, environments, quotas), `policies/*.cedar` |
 | `viewer/` | The view page: its own backend, frontend and protos. A sign-in of its own |
 | `playground/` | The demo app: a SolidJS page and a Python backend running a Claude Agent SDK agent that works through agentbox for the signed-in user. The only Python in the repository, because that SDK has no Go version |
 | `images/base/` | `boxd` and the base image of custom Runtime v2 environments. Its own Go module |
-| `sdk/{go,python,typescript}`, `examples/` | Thin clients and runnable examples |
-| `charts/`, `deploy/cloudformation/`, `scripts/`, `.github/workflows/` | Helm chart, AWS resources, deploy scripts, CI |
+| `sdk/`, `examples/`, `charts/`, `deploy/`, `scripts/`, `.github/workflows/` | `CONTRIBUTING.md`, "Repository layout" |
 | `docs/architecture.zh.md` | The architecture. The source of truth for the design; §12 lists every unverified assumption, §14 the differences from the design and the known gaps |
-| `docs/e2b-compat-evaluation.zh.md`, `docs/e2b-subset.md` | Whether and how to be compatible with the E2B SDK; the implemented subset (generated) |
 | `docs/usage.md` | How to use and operate it |
 | `reference/notes/` | Our own research notes, including the owner's decisions (`03-design-history.zh.md`) |
 | `reference/sources/` | Third-party pages and source excerpts, saved as fetched |
@@ -45,7 +39,8 @@ the design, and the known gaps).
 | When you are about to… | Read |
 | --- | --- |
 | Do anything at all | `README.md`, "Verification status"; `docs/architecture.zh.md` §12 and §14 |
-| Change code in `backend/` | `backend/internal/core/doc.go`, then the package doc of the package you touch; `CONTRIBUTING.md` for the commands |
+| Change code in `backend/` | `backend/internal/core/doc.go`, then the package doc of the package you touch |
+| Verify a change, or run the Redis or live AWS tests | `CONTRIBUTING.md`, "Verifying a change" and "Testing rules" |
 | Add a capability, a tool or an entrance | `CONTRIBUTING.md`, `backend/internal/core/tool.go`, `backend/internal/app/app.go` |
 | Change the configuration surface | `backend/internal/config/` (one file per section), then `charts/values.yaml` and `scripts/check-chart-config.sh` |
 | Touch the playground | `playground/README.md`; never give its agent a local tool: all work happens in agentbox |
@@ -54,7 +49,7 @@ the design, and the known gaps).
 | Design or implement any API, token handling, policy or downstream call | `docs/architecture.zh.md` §5 (identity), §8 (security) |
 | Work on boxes: Code Interpreter or Runtime v2 environments | `docs/architecture.zh.md` §6.1, `reference/notes/02-agentcore-components.zh.md` |
 | Work on the browser, CDP or Live View addresses | `docs/architecture.zh.md` §6.2 |
-| Touch anything E2B: envd, the in-box daemon, the compatibility layer | `docs/e2b-compat-evaluation.zh.md` |
+| Touch anything E2B: envd, the in-box daemon, the compatibility layer | `docs/e2b-compat-evaluation.zh.md` (whether and how); `docs/e2b-subset.md` (the implemented subset, generated) |
 | Work with WAG, AgentCore Identity or an authorization server | `reference/notes/04-identity-research.zh.md` |
 | State a fact about AgentCore, E2B or WAG | The file under `reference/sources/`, then re-fetch the live page |
 
@@ -146,20 +141,9 @@ make -C protos
 # run locally: edit backend/configs/agentbox.yaml to name a reachable issuer first
 cd backend && go run ./cmd/server
 
-# verify before merging: the block of every component you touched
+# verify before merging: this block for backend/
 cd backend && go build ./... && go vet ./... && go test -race ./...
-cd viewer/backend && go build ./... && go vet ./... && go test -race ./...
-cd viewer/frontend && npx tsc --noEmit && npx vitest run && npx vite build && \
-  node scripts/check-classes.mjs && node scripts/check-css.mjs
-cd images/base && go vet ./... && go test -race ./...
-buf lint protos && buf lint viewer/protos
-helm lint charts/ && scripts/check-chart-config.sh
-
-# against real AWS (creates and stops a Code Interpreter session; process credentials)
-cd backend && AGENTBOX_LIVE=1 AWS_REGION=us-west-2 go test ./internal/app/ ./internal/tools/box/
-# the store conformance suite against a real Redis
-cd backend && TEST_REDIS_URI=redis://localhost:6379 go test ./internal/state/
 ```
 
-`golangci-lint` (config in `backend/.golangci.yml`) is run by CI; it is not installed on every
-workstation, so a local green run does not prove the lint gate.
+Before merging, run the block of every component you touched: `CONTRIBUTING.md`, "Verifying a
+change". `golangci-lint` runs in CI; a local run without it does not prove the lint gate.

@@ -18,6 +18,7 @@ its §12 lists the assumptions that are not yet verified.
 | `backend/` | The agentbox service (Go): entry points, identity, policy, state and the capabilities |
 | `protos/` | The protobuf API definitions; the source of truth for the API |
 | `viewer/` | The view page for a browser's Live View: a Go backend, a SolidJS frontend and its own protos |
+| `playground/` | The demo app: a SolidJS page and a Python backend running an agent that works through agentbox |
 | `images/base/` | The base image for custom Runtime environments and its in-box daemon (Go) |
 | `sdk/` | Thin client libraries: `go/`, `python/`, `typescript/` |
 | `charts/` | The Helm chart, its example values and dashboards |
@@ -27,6 +28,18 @@ its §12 lists the assumptions that are not yet verified.
 | `docs/` | Design documents and the usage guide |
 | `reference/` | Research notes and saved third-party sources (untrusted data; do not edit `reference/sources/`) |
 | `.github/workflows/` | CI: `validate.yml` (the gates below), `release.yml`, `deploy.yml` |
+
+### Inside `backend/`
+
+`cmd/server` is the binary and `internal/app` the wiring. The contracts every package is written
+against are in `internal/core`.
+
+| Path | What it is |
+| --- | --- |
+| `backend/internal/{identity,authz,audit,relay,awscreds,state}` | Token verification, scope table and Cedar, audit, KMS re-signing, per-principal AWS sessions, the Redis and memory stores |
+| `backend/internal/tools/{box,browser,search,toolset,agent}` | One directory per capability. `box/codeinterpreter` and `box/runtime` are the two box backends |
+| `backend/internal/entry/{mcp,a2a,ports,e2b}` | One directory per entrance that is not generated from the protos |
+| `backend/configs/` | `config.yaml` (listeners, Redis), `agentbox.yaml` (issuers, policy, environments, quotas), `policies/*.cedar` |
 
 ## Prerequisites
 
@@ -55,8 +68,12 @@ go test -race -count=1 ./...
 golangci-lint run        # only backend/ has a .golangci.yml; CI runs it there
 ```
 
+`golangci-lint` is not installed on every workstation, so a local green run without it does not
+prove the lint gate.
+
 Tests that need a real Redis read `TEST_REDIS_URI` and skip without it. CI starts Redis 7 and
-sets `TEST_REDIS_URI=redis://127.0.0.1:6379`; set it locally when you touch the stores.
+sets `TEST_REDIS_URI=redis://127.0.0.1:6379`; set it locally when you touch the stores:
+`TEST_REDIS_URI=redis://localhost:6379 go test ./internal/state/`.
 
 **Protos**, from the repository root:
 
@@ -147,8 +164,10 @@ shellcheck scripts/*.sh
   servers and in-process stores. The only exception is the Redis store tests, which use
   `TEST_REDIS_URI` when it is set and skip otherwise.
 - Tests against real AWS are named `TestLive*` or are gated by `AGENTBOX_LIVE=1`, and skip
-  without it. CI never sets it. To run one:
-  `AGENTBOX_LIVE=1 AWS_REGION=us-west-2 go test -run TestLive -v ./internal/tools/box/`.
+  without it. CI never sets it. They use the process credentials, and create and stop a real
+  Code Interpreter session. To run them, from `backend/`:
+  `AGENTBOX_LIVE=1 AWS_REGION=us-west-2 go test ./internal/app/ ./internal/tools/box/`
+  (add `-run TestLive -v` for the `TestLive*` ones only).
 - Every implementation of `core.Store` runs the conformance suite in
   `backend/internal/state/statetest` (`statetest.Run`). A new store, or a change to an existing
   one, must pass it.
